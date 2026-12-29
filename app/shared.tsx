@@ -36,10 +36,12 @@ export type Sheet =
   | { kind: "albumCompare"; first?: Photo }
   | { kind: "healthManual"; metric: Metric; entry?: Health }
   | { kind: "healthImport"; fragment?: string }
+  | { kind: "shortcut" }
   | { kind: "sync" }
   | { kind: "calendar" }
 export type Toast = { text: string; action?: string; onAction?: () => void }
 export type Ctx = JournalState & {
+  account: string
   date: string
   today: string
   tab: Tab

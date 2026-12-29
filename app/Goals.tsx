@@ -3,6 +3,7 @@ import { useMemo, useState } from "react"
 import { CalendarPlus, Check, ChevronDown, Scale } from "lucide-react"
 import { base, byKind, supplementNames, type Preferences } from "../lib/model"
 import { dayKey } from "../lib/date"
+import { newestWeight } from "../lib/weight-goals"
 import {
   activityLevels,
   directions,
@@ -76,20 +77,18 @@ function ProfileEditor({
   set,
   result,
   adjust,
+  follow,
+  onFollow,
 }: {
   draft: Draft
   set: (v: Draft) => void
   result: Estimate
   adjust: () => void
+  follow: boolean
+  onFollow: (value: boolean) => void
 }) {
   const { entries, today } = useApp()
-  const weight = useMemo(
-    () =>
-      byKind(entries, "health")
-        .filter((row) => row.metric === "bodyMass" && row.date <= today)
-        .sort((a, b) => b.date.localeCompare(a.date))[0],
-    [entries, today],
-  )
+  const weight = useMemo(() => newestWeight(byKind(entries, "health"), today), [entries, today])
   const complete = Object.values(draft).every(Boolean)
   return (
     <div className="profile-form">
@@ -173,6 +172,13 @@ function ProfileEditor({
           <p className="subtle">填完资料即可预览每日热量、蛋白质、碳水、脂肪和膳食纤维目标。</p>
         )}
       </div>
+      <label className="weight-follow">
+        <input type="checkbox" checked={follow} onChange={(e) => onFollow(e.target.checked)} />
+        <span>
+          按最新体重自动更新营养目标
+          <small>只使用新记录。单次变化超过 10% 时保留原目标，等你核对。</small>
+        </span>
+      </label>
       <div className="profile-info">
         <p>适用于 19–78 岁健康成年人。孕期、哺乳期或需特殊饮食时，请按专业建议手动设置。</p>
         <details>
@@ -190,7 +196,8 @@ function ProfileEditor({
             25%，剩余热量分配给碳水。纤维按每 1000 千卡 14 g 估算，至少 25 g，建议逐步增加。
           </p>
           <p>
-            这些是起始估算。可结合几周的体重和训练表现调整。资料在本机计算，应用后随私人账号同步，不会改写「健康」里的体重。
+            这些是起始估算。可结合几周的体重和训练表现调整。预览在本机计算，应用后随私人账号同步。只读取已导入的体重，不会回写
+            Apple 健康。
           </p>
         </details>
       </div>
@@ -205,6 +212,7 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
   )
   const [draft, change] = useState<Preferences>(prefs)
   const [profile, setProfile] = useState(() => profileDraft(prefs.profile))
+  const [follow, setFollow] = useState(prefs.followWeight ?? true)
   const [manual, setManual] = useState<Goals>(() => goalsSchema.parse(prefs))
   const [adjustedProfile, setAdjustedProfile] = useState<Profile>()
   const [downloaded, download] = useState(false)
@@ -229,7 +237,12 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
     let note = "设置已保存"
     if (tab === "提醒设置") {
       if (!timeValid) return warn("请检查提醒时间")
-      next = { ...next, times: draft.times, doses: draft.doses }
+      next = {
+        ...next,
+        times: draft.times,
+        doses: draft.doses,
+        weightDate: prefs.weightDate ?? (prefs.profile ? prefs.date : undefined),
+      }
     } else {
       if (auto && !estimate.ok) return warn(estimate.reason)
       const values = goalsSchema.safeParse(auto && estimate.ok ? estimate.goals : manual)
@@ -238,6 +251,8 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
         ...next,
         ...values.data,
         goalMode: auto ? "auto" : "manual",
+        followWeight: auto ? follow : prefs.followWeight,
+        weightDate: auto ? today : prefs.weightDate,
         profile: auto && estimate.ok ? estimate.profile : (adjustedProfile ?? prefs.profile),
         goalHistory: previousGoals(prefs, values.data, today),
       }
@@ -251,6 +266,8 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
       ...base(dayKey(), "preferences"),
       goalMode: "manual",
       profile: undefined,
+      weightDate: undefined,
+      followWeight: undefined,
     }
     if (await save([{ entry }], "个人资料已清除，保留当前目标")) close()
   }
@@ -300,6 +317,8 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
           <ProfileEditor
             draft={profile}
             set={setProfile}
+            follow={follow}
+            onFollow={setFollow}
             result={estimate}
             adjust={() => {
               if (!estimate.ok) return

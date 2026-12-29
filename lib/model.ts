@@ -75,7 +75,11 @@ const record = z.discriminatedUnion("kind", [
     kind: z.literal("health"),
     metric: z.enum(metricKeys),
     value: number(1000),
-    source: z.enum(["手动", "Apple 健康", "快捷指令", "文件"]),
+    source: z.enum(["手动", "Apple 健康", "快捷指令", "文件", "自动同步"]),
+    sampleTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/)
+      .optional(),
   }),
   z.object({ ...common, kind: z.literal("plan"), days: z.array(segment).min(1).max(90) }),
   z.object({ ...common, kind: z.literal("session"), day: key }),
@@ -87,6 +91,8 @@ const record = z.discriminatedUnion("kind", [
     profile: profileSchema.optional(),
     goalMode: z.enum(["auto", "manual"]).optional(),
     goalHistory: historySchema.optional(),
+    followWeight: z.boolean().optional(),
+    weightDate: date.optional(),
     times: z.object({ protein: clock, creatine: clock, fish: clock, vitamin: clock }),
     doses: z.object({ creatine: z.string().max(32), fish: z.string().max(32), vitamin: z.string().max(32) }),
   }),

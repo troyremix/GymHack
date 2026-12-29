@@ -1,0 +1,71 @@
+# iPhone 每日同步
+
+在 iPhone 打开 [GymHack 每日同步](https://gymhack-journal.vernalbarge4.chatgpt.site/#health-sync)，用站点所有者账号登录。若登录后回到首页，点「健康 → 每日同步」。可以只用 iPhone 完成配置。
+
+## 只需设置一次
+
+1. 先点「设置营养目标联动」，在「自动计算」里填好资料，勾选「按最新体重自动更新营养目标」，再点「应用目标」。要保留自定目标就跳过这一步。
+2. 回到「每日同步」，点「生成配对密钥」。切到快捷指令时保留当前页面，填标头时再回来点「复制配对密钥」。密钥仅本次可见，丢失请重新配对。
+3. 展开第 1 步，点「新建快捷指令」，名称设为 **GymHack 健康同步**。也可在 iPhone 的快捷指令里点 + 新建。使用下文的 iPhone 配置或 Mac 空白模板，两者选一个。
+4. 解锁 iPhone，首次手动运行，按提示允许读取选中的健康项目，并允许发送到下方接收地址。检查实际请求目的地，勿授权陌生地址。回到 GymHack 点「刷新」，核对收到的项目和目标。首次测量若早于刚保存的资料，可在「自动计算」点「使用健康记录」核对后应用。
+5. 打开「快捷指令 → 自动化 → + → 特定时间」。选每天运行的时间，选择「立即运行」，指定「GymHack 健康同步」并完成。若显示「新建空白自动化」，添加「运行快捷指令」并选这条指令。旧版系统可关闭「运行前询问」。该触发器和健康授权均需在你自己的 iPhone 上完成。
+
+建议选称重后、经常使用手机的时间。iOS 锁屏时健康数据可能不可读。可选的补同步方式是在「App → 健康 → 打开时」运行同一条指令，或解锁后手动运行。重复发送同一测量不会新增记录。断网时需要联网后重试。
+
+## iPhone 配置
+
+1. 添加 3 个独立的「查找健康样本」，依次选择体重、静息心率、心肺适能（最大摄氧量）。每项按「开始日期」从新到旧，限制 1 个结果。移除默认的时间范围，关闭填充缺失值。体重选公斤。可以将每个输出变量重命名为对应指标，便于下文选择。没有的指标可以跳过。
+2. 添加「获取 URL 内容」，将地址设为 `https://gymhack-health-in.vernalbarge4.chatgpt.site/sync`。展开选项，方法选 `POST`，请求体选 `JSON`。在「标头」添加名称 `X-GymHack-Key`，把配对密钥粘贴到值栏。不要把密钥放到 URL、请求体、截图或公开仓库中。
+3. JSON 请求体的每个字段选「文本」。点变量按钮选择对应「查找健康样本」的魔法变量，点该变量指定要取的属性。数值字段取「值」，日期字段取「开始日期」，自定义格式 `yyyy-MM-dd HH:mm:ss`。如果无法直接设置格式，在查找后插入「获取健康样本的详细信息」取开始日期，再用「格式化日期」并插入其结果。不要用当前时间替代测量时间。
+
+| 字段           | 魔法变量                |
+| -------------- | ----------------------- |
+| `bodyMass`     | 体重的值，kg            |
+| `bodyMassDate` | 体重的开始日期          |
+| `rhr`          | 静息心率的值，次/分     |
+| `rhrDate`      | 静息心率的开始日期      |
+| `vo2`          | 心肺适能的值，mL/kg/min |
+| `vo2Date`      | 心肺适能的开始日期      |
+
+无相应数据时可省略该组字段。只有磅数时另加 `bodyMassUnit`，填 `lb`。也可以按相同规则添加 `hrv`、`hrvDate`（SDNN 毫秒）或 `bodyFat`、`bodyFatDate`（百分数，如 21.5）。以下为格式示意，请用变量替换值。
+
+```json
+{
+  "bodyMass": 72.3,
+  "bodyMassDate": "2026-01-11 07:15:03",
+  "rhr": 58,
+  "rhrDate": "2026-01-11 10:05:00",
+  "vo2": 43.2,
+  "vo2Date": "2026-01-05 15:40:10"
+}
+```
+
+## 可选的 Mac 空白模板
+
+如果有登录 iCloud 的 Mac，可用 Apple 的 `shortcuts sign` 给[空白模板](GymHack-template.plist)签名。模板由 [build_shortcut.py](build_shortcut.py) 生成，未写入任何配对密钥或健康数据。签名时 Apple 会接收空白模板进行验证。无需把 iCloud 凭据提供给任何人。云端构建环境无法签名，未签名文件不能直接在 iPhone 导入。此模板尚未在真机验证，若系统版本对动作的识别不同，可按上述 iPhone 步骤设置。
+
+在 Mac「终端」运行以下命令，只下载空白模板、检查格式、调用系统签名工具并在访达中选中签名后的文件。签名前可用 `plutil -p` 查看模板。
+
+```sh
+folder="$(mktemp -d)" &&
+curl --fail --silent --show-error --location 'https://raw.githubusercontent.com/troyremix/GymHack/main/integrations/iphone/GymHack-template.plist' --output "$folder/template.shortcut" &&
+plutil -lint "$folder/template.shortcut" &&
+shortcuts sign --mode anyone --input "$folder/template.shortcut" --output "$folder/GymHack.shortcut" &&
+open -R "$folder/GymHack.shortcut"
+```
+
+把选中的 `GymHack.shortcut` 用隔空投送发到 iPhone 后打开，按导入提示填配对密钥，或在指令顶部的第一个「文本」里粘贴。检查三个样本类型、排序、标头、单位和接收地址，将指令名称设为「GymHack 健康同步」。不要分享已经配对的指令。仍需手动试运行和设置每日触发器。
+
+## 如何核对
+
+- **已收到健康样本** 表示接收成功。写入 0 项且显示保留已有值时，通常是刚运行过，或同一天有手动记录。每项按实际测量日期保存。VO₂ max 很久没更新时不会重复添加。日期精确到秒时，新自动样本可以更新同日较早的自动样本。只填日期时按日去重。手动修改、文件确认值以及删除标记均保留。
+- 只读取每个指标最近的一项，漏掉多天可用「健康 → 导入数据」导入 Apple 健康导出包。每日同步不上传原始导出包或照片，也不回写 Apple 健康。
+- 体重在最近 30 天内且不早于当前资料和最新健康体重时，可以重算五项目标。单次变化超过 10% 或超出估算范围时，先保存测量值，保留原目标。可到营养目标里核对并手动采用。此前的目标不变。
+- 无有效样本时检查读取权限、日期、时区和单位。按配对时的设备时区判断日期，长时间跨时区时可在新时区重新配对。重新配对会立即使旧密钥失效。解除配对仅停止授权，不删除记录，还可在手机上停用自动化。
+- 若提示密钥无效，检查标头是否只含新配对密钥，无引号、前缀或空格。网页关闭不会影响服务端接收。若 App 看不到更新，联网后重新打开或点「刷新」。
+
+## 服务边界
+
+`receiver.mjs` 作为独立无状态 Worker 部署，只接受 `POST /sync`、JSON 和 8 KiB 以内的请求，构造全新请求转给固定的私人写入接口。无数据库、照片桶、任意 URL 代理、浏览器登录转发或正文日志。只把通用状态返回给手机。托管密钥 `JOURNAL_SERVICE_TOKEN` 只在服务器端配置，用于固定私人站点的服务访问。严禁把它交给手机。私人站点根据配对密钥摘要查找所属账号，忽略其他身份来源，限定健康字段，并在同一事务中保存数据和目标。只有登录后的所有者能创建、撤销配对或查看计数。
+
+Apple 参考资料包括[新建快捷指令](https://support.apple.com/zh-cn/guide/shortcuts/apda283236d7/ios)、[发送网络请求](https://support.apple.com/zh-cn/guide/shortcuts/apd58d46713f/ios)、[启用个人自动化](https://support.apple.com/zh-cn/guide/shortcuts/apd602971e63/ios)、[健康数据库受锁屏限制](https://developer.apple.com/documentation/healthkit/hkerror/code/errordatabaseinaccessible)和 [Mac 签名工具](https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac)。

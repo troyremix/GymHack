@@ -8,6 +8,13 @@
       "when": 1798513760254,
       "tag": "0000_keen_speedball",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798523202181,
+      "tag": "0001_health_shortcuts",
+      "breakpoints": true
     }
   ]
 }

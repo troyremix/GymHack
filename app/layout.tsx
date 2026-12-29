@@ -5,6 +5,7 @@ import "./styles.css"
 import "./forms.css"
 import "./ui.css"
 import "./goals.css"
+import "./shortcut.css"
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

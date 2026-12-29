@@ -45,6 +45,7 @@ import { FoodPage, FoodPanel, DueBell } from "./Nutrition"
 import { PreferencesPanel } from "./Goals"
 import { Photos, PhotoPanel, ViewerPanel, ComparePanel } from "./Photos"
 import { HealthPage, HealthImport, HealthManual } from "./Health"
+import { ShortcutPanel } from "./Shortcut"
 
 const tabs = [
   { id: "today", label: "今日", icon: House },
@@ -327,6 +328,8 @@ function SheetView({ sheet }: { sheet: Sheet }) {
       return <ComparePanel {...sheet} />
     case "healthManual":
       return <HealthManual {...sheet} />
+    case "shortcut":
+      return <ShortcutPanel />
     case "healthImport":
       return <HealthImport {...sheet} />
   }
@@ -366,7 +369,11 @@ export default function GymHack({ account }: { account: string }) {
       }
     }
     const navigate = () => {
-      if (location.hash.startsWith("#health-import?")) {
+      if (location.hash === "#health-sync") {
+        history.replaceState(null, "", location.pathname + location.search + "#health")
+        setTab("health")
+        setSheet({ kind: "shortcut" })
+      } else if (location.hash.startsWith("#health-import?")) {
         const fragment = location.hash
         history.replaceState(null, "", location.pathname + location.search + "#health")
         setTab("health")
@@ -464,6 +471,7 @@ export default function GymHack({ account }: { account: string }) {
     save([{ entry, remove: true }], message, entry.kind !== "photo")
   const ctx: Ctx = {
     ...journal,
+    account,
     save,
     remove,
     date,

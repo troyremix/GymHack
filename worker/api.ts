@@ -1,3 +1,5 @@
+import { manageShortcut, submitShortcut } from "./shortcut"
+import { readLimited } from "./request"
 import { accountFor } from "../lib/account"
 import {
   type Change,
@@ -23,36 +25,6 @@ const decode = (row: Stored): Row => ({
 const columns = "seq, id, rev, payload"
 const pageSize = 100
 const sizeLimit = 1024 * 1024
-// The RSC request pipeline and HTTP/2 may omit Content-Length. Enforce
-// limits while reading the actual stream, regardless of the declared size.
-async function readLimited(request: Request, maximum: number) {
-  if (Number(request.headers.get("Content-Length")) > maximum) return null
-  if (!request.body) return new Uint8Array()
-  const reader = request.body.getReader()
-  const pieces: Uint8Array[] = []
-  let count = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      count += value.byteLength
-      if (count > maximum) {
-        await reader.cancel().catch(() => {})
-        return null
-      }
-      pieces.push(value)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-  const bytes = new Uint8Array(count)
-  let offset = 0
-  for (const piece of pieces) {
-    bytes.set(piece, offset)
-    offset += piece.byteLength
-  }
-  return bytes
-}
 const readRow = (db: D1Database, owner: string, id: string) =>
   db.prepare(`SELECT ${columns} FROM entries WHERE owner=? AND id=?`).bind(owner, id).first<Stored>()
 
@@ -166,10 +138,13 @@ async function photo(request: Request, { DB: db, BUCKET: bucket }: Services, own
 
 export async function api(request: Request, services: Services, development = false): Promise<Response> {
   try {
+    const url = new URL(request.url)
+    // Sites service requests have no visitor. This isolated writer authorizes
+    // only via a paired phone key and never returns any journal data.
+    if (url.pathname === "/api/shortcut/submit") return await submitShortcut(request, services.DB)
     const owner = await accountFor(request.headers, development)
     if (!owner) return bad(401)
     // Prevent an open tab from syncing into a different account after sign-out.
-    const url = new URL(request.url)
     const photoId = url.pathname.match(/^\/api\/photos\/([a-f0-9-]{36})$/i)?.[1]
     if (request.headers.get("X-GymHack-Account") !== owner) return bad(403)
     if (
@@ -178,6 +153,7 @@ export async function api(request: Request, services: Services, development = fa
       request.headers.get("Sec-Fetch-Site") !== "same-origin"
     )
       return bad(403)
+    if (url.pathname === "/api/shortcut") return await manageShortcut(request, services.DB, owner)
     if (photoId) return await photo(request, services, owner, photoId)
     if (url.pathname !== "/api/entries") return bad(404)
     if (request.method === "GET") return await page(services.DB, owner, url)

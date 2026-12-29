@@ -16,8 +16,10 @@ import {
   ChartSpline,
   Wind,
   Copy,
+  RefreshCw,
 } from "lucide-react"
 import { byKind, metrics, metricKeys, type Metric, type Health } from "../lib/model"
+import { followWeight, newestWeight, weightMessage } from "../lib/weight-goals"
 import {
   healthNotes,
   makeHealth,
@@ -157,7 +159,11 @@ export function HealthPage() {
     <>
       <PageHeading
         title="健康趋势"
-        subtitle={<p className="muted">Apple 健康与手动记录</p>}
+        subtitle={
+          <button className="text-btn health-sync-link" onClick={() => open({ kind: "shortcut" })}>
+            <RefreshCw size={15} /> 每日同步 <ChevronRight size={14} />
+          </button>
+        }
         action={
           <button className="btn primary" onClick={() => open({ kind: "healthImport" })}>
             <FileUp size={18} />
@@ -269,8 +275,29 @@ export function HealthPage() {
     </>
   )
 }
+function useSaveHealth() {
+  const { save, entries, prefs, today } = useApp()
+  return (rows: Health[], message: string, previousEntry?: Health, undo = false) => {
+    const move = previousEntry && !rows.some((row) => row.id === previousEntry.id)
+    const previous = newestWeight(
+      byKind(entries, "health").filter((row) => !move || row.id !== previousEntry!.id),
+      today,
+    )
+    const update = followWeight(prefs, rows, today, previous)
+    return save(
+      [
+        ...(move ? [{ entry: previousEntry, remove: true }] : []),
+        ...rows.map((entry) => ({ entry })),
+        ...(update.entry ? [{ entry: update.entry }] : []),
+      ],
+      [message, weightMessage(update)].filter(Boolean).join(" · "),
+      undo,
+    )
+  }
+}
 export function HealthManual({ metric, entry }: { metric: Metric; entry?: Health }) {
-  const { date, close, save, remove, entries, setError, today } = useApp()
+  const { date, close, remove, entries, setError, today } = useApp()
+  const saveMeasurements = useSaveHealth()
   const [when, change] = useState(entry?.date || date)
   const [value, set] = useState(entry?.value?.toString() || "")
   const existing = byKind(entries, "health").find(
@@ -287,9 +314,7 @@ export function HealthManual({ metric, entry }: { metric: Metric; entry?: Health
       return
     }
     const target = makeHealth(when, metric, Number(value), "手动")
-    const patches =
-      entry && entry.id !== target.id ? [{ entry, remove: true }, { entry: target }] : [{ entry: target }]
-    if (await save(patches, metricLabel(metric) + "已更新", true)) close()
+    if (await saveMeasurements([target], metricLabel(metric) + "已更新", entry, true)) close()
   }
   return (
     <Panel
@@ -321,11 +346,12 @@ function ShortcutGuide() {
   const template =
     typeof window === "undefined"
       ? ""
-      : window.location.origin + "/#health-import?vo2=心肺数值&vo2Date=心肺日期&rhr=心率数值&rhrDate=心率日期"
+      : window.location.origin +
+        "/#health-import?bodyMass=公斤数&bodyMassDate=体重日期&vo2=心肺数值&vo2Date=心肺日期&rhr=心率数值&rhrDate=心率日期"
   return (
     <details className="guide">
       <summary>
-        用 iPhone 快捷指令一键带入数值 <ChevronDown size={16} />
+        用快捷指令打开页面并手动确认 <ChevronDown size={16} />
       </summary>
       <ol>
         <li>
@@ -337,7 +363,7 @@ function ShortcutGuide() {
           <code>yyyy-MM-dd</code>。将数值和日期保留为变量。
         </li>
         <li>
-          对「静息心率」重复以上操作。添加「文本」，粘贴下方模板，把四处中文替换为相应变量。只取数值，不带单位。
+          对「静息心率」和「体重」重复以上操作。添加「文本」，粘贴下方模板，把中文替换为相应变量。只取数值，体重使用公斤。
         </li>
         <li>
           添加「打开 URL」，输入上一步文本。运行后会打开本页供你核对。若没有心肺数据，可删去 vo2 和 vo2Date
@@ -368,7 +394,8 @@ function ShortcutGuide() {
   )
 }
 export function HealthImport({ fragment }: { fragment?: string }) {
-  const { save, close, entries, today, date } = useApp()
+  const { close, entries, today, date, open } = useApp()
+  const saveMeasurements = useSaveHealth()
   const [mode, choose] = useState<"健康文件" | "快捷指令">(fragment ? "快捷指令" : "健康文件")
   const [raw, change] = useState("")
   const [preview, set] = useState(() =>
@@ -424,13 +451,7 @@ export function HealthImport({ fragment }: { fragment?: string }) {
   }
   const submit = async () => {
     if (!final.length) return
-    if (
-      await save(
-        final.map((entry) => ({ entry })),
-        `已导入 ${final.length} 条健康记录`,
-      )
-    )
-      close()
+    if (await saveMeasurements(final, `已导入 ${final.length} 条健康记录`)) close()
   }
   return (
     <Panel
@@ -510,6 +531,11 @@ export function HealthImport({ fragment }: { fragment?: string }) {
               网页无法直接读取 HealthKit。可先在 iPhone
               配置一次快捷指令，以后运行即可核对导入，也能直接粘贴数值。
             </p>
+            <button className="line-button" onClick={() => open({ kind: "shortcut" })}>
+              <RefreshCw size={17} />
+              <span>设置每日自动同步</span>
+              <ChevronRight size={17} />
+            </button>
             <ShortcutGuide />
             <div className="field">
               <span>粘贴数据 · 没写日期时使用 {date}</span>

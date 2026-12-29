@@ -428,3 +428,98 @@ test("last health weight requires a tap; manual macros estimate energy and prote
   await openTab(page, "健康")
   await expect(page.locator(".reading-line b")).toHaveText("60.5")
 })
+
+test("iPhone setup pairs once, refreshes computed goals and disconnects without deleting measurements", async ({
+  page,
+}, info) => {
+  const panel = dialog(page)
+  const field = (label) => panel.getByRole("textbox", { name: label, exact: true })
+  await page.goto(origin + "/#health-sync")
+  await expect(button(panel, "生成配对密钥")).toBeVisible()
+  await frame(page, info, "shortcut-start")
+  await panel.locator(".shortcut-goals").click()
+  await button(panel, "男").click()
+  await field("年龄").fill("30")
+  await field("身高").fill("180")
+  await field("体重").fill("80")
+  await panel.getByLabel("日常活动量", { exact: true }).selectOption("moderate")
+  await expect(panel.getByRole("checkbox", { name: /最新体重/ })).toBeChecked()
+  await button(panel, "应用目标 · 2760 千卡").click()
+  await expect(panel).toHaveCount(0)
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+  await button(page, "每日同步").click()
+  const generated = page.waitForResponse(
+    (r) => r.url().endsWith("/api/shortcut") && r.request().method() === "POST",
+  )
+  await button(panel, "生成配对密钥").click()
+  const { key } = await (await generated).json()
+  expect(typeof key).toBe("string")
+  await expect(button(panel, "复制配对密钥").first()).toBeVisible()
+  expect(
+    await page
+      .locator("body")
+      .innerText()
+      .then((t) => t.includes(key)),
+  ).toBe(false)
+  await frame(page, info, "shortcut-paired")
+  await panel.locator("summary").filter({ hasText: "把样本发给" }).click()
+  await expect(button(panel, "复制接收地址")).toBeVisible()
+  await expect(button(panel, "复制bodyMassDate")).toBeVisible()
+  await panel.locator(".shortcut-fields").scrollIntoViewIfNeeded()
+  await frame(page, info, "shortcut-fields")
+  await button(page, "关闭").click()
+  await expect(panel).toHaveCount(0)
+  const submit = () =>
+    page.evaluate(async (key) => {
+      const now = new Date()
+      const date = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0"),
+      ].join("-")
+      const response = await fetch("/api/shortcut/submit", {
+        method: "POST",
+        headers: { "X-GymHack-Key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bodyMass: 82,
+          bodyMassDate: date,
+          rhr: 58,
+          rhrDate: date,
+          vo2: 42.5,
+          vo2Date: date,
+        }),
+      })
+      return response.status
+    }, key)
+  expect(await submit()).toBe(200)
+  await button(page, "每日同步").click()
+  await expect(panel.getByText("已收到健康样本")).toBeVisible()
+  await expect(panel.locator(".shortcut-goals")).toContainText("82 kg · 2790 千卡 · 蛋白质 131 g")
+  await expect(panel.locator(".shortcut-receipt")).toContainText("写入 3 项")
+  await expect(button(panel, "复制配对密钥")).toHaveCount(0)
+  await frame(page, info, "shortcut-done")
+  await button(panel, "解除配对").click()
+  await button(panel, "确认解除").click()
+  await expect(button(panel, "生成配对密钥")).toBeVisible()
+  expect(await submit()).toBe(401)
+  await button(page, "关闭").click()
+  await expect(page.locator(".metric-select")).toContainText("42.5")
+  await expect(page.locator(".metric-select")).toContainText("82")
+  await frame(page, info, "health-sync")
+  await openTab(page, "饮食")
+  await expect(page.locator(".energy-left strong")).toHaveText("2790")
+  await expect(button(page, "记录蛋白质")).toContainText("0 / 131")
+  await button(page, "调整营养目标").click()
+  await expect(field("体重")).toHaveValue("82")
+  await panel.getByRole("checkbox", { name: /最新体重/ }).uncheck()
+  await button(panel, "应用目标 · 2790 千卡").click()
+  await expect(panel).toHaveCount(0)
+  await openTab(page, "健康")
+  await page.locator(".metric-select").getByRole("button", { name: /体重/ }).click()
+  await button(page, "记录").click()
+  await field("体重").fill("81")
+  await button(panel, "覆盖当天数值").click()
+  await expect(panel).toHaveCount(0)
+  await openTab(page, "饮食")
+  await expect(page.locator(".energy-left strong")).toHaveText("2790")
+})

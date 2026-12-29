@@ -324,3 +324,23 @@
     margin-top: 4px;
   }
 }
+
+.weight-follow {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  cursor: pointer;
+  font-size: 0.94rem;
+  font-weight: 640;
+  padding: 13px 14px;
+  background: var(--soft);
+  border-radius: 14px;
+}
+.weight-follow small {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.845rem;
+  line-height: 1.5;
+  font-weight: 420;
+  color: var(--muted);
+}

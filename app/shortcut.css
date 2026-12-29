@@ -1,0 +1,209 @@
+.health-sync-link {
+  margin: 2px 0 -8px -4px;
+  padding: 0 5px;
+  font-size: 0.88rem;
+  color: #3c6123;
+  min-height: 40px;
+}
+.shortcut-status {
+  background: var(--soft);
+  padding: 0 16px;
+  border-radius: 18px;
+}
+.shortcut-head,
+.shortcut-goals,
+.shortcut-controls,
+.shortcut-steps summary,
+.shortcut-fields section > div,
+.shortcut-external {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.shortcut-head,
+.shortcut-goals {
+  padding: 14px 0;
+  text-align: left;
+  width: 100%;
+}
+.shortcut-head > div,
+.shortcut-goals > span {
+  flex: 1;
+  font-size: 0.97rem;
+  min-width: 0;
+}
+.shortcut-head small,
+.shortcut-goals small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+  font-size: 0.81rem;
+  font-weight: 460;
+}
+.shortcut-head .text-btn {
+  font-size: 0.83rem;
+  white-space: nowrap;
+}
+.shortcut-icon {
+  height: 39px;
+  width: 39px;
+  background: white;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.shortcut-icon.connected {
+  background: var(--lime);
+}
+.shortcut-goals {
+  border-top: 1px solid #dde2d7;
+  font-weight: 650;
+}
+.shortcut-goals > svg:first-child {
+  margin-inline: 10px;
+}
+.shortcut-receipt {
+  padding-bottom: 13px;
+  display: grid;
+  gap: 3px;
+  font-size: 0.87rem;
+  color: #355321;
+}
+.sync-warn {
+  color: #924710;
+}
+.shortcut-steps {
+  border-top: 1px solid var(--edge);
+  border-bottom: 1px solid var(--edge);
+}
+.shortcut-steps .guide {
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+}
+.shortcut-steps .guide + .guide {
+  border-top: 1px solid var(--edge);
+}
+.shortcut-steps summary {
+  min-height: 56px;
+  justify-content: flex-start;
+}
+.shortcut-steps summary b {
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--soft);
+}
+.shortcut-steps summary svg {
+  margin-left: auto;
+}
+.shortcut-steps details[open] summary b {
+  background: var(--lime);
+}
+.shortcut-steps p + p,
+.shortcut-steps p:not(:first-child),
+.secret-box p {
+  margin-top: 8px;
+}
+.shortcut-steps summary + p {
+  margin-top: 0 !important;
+}
+.shortcut-steps .copy-text {
+  background: var(--soft);
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.shortcut-inline {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.shortcut-external {
+  font-weight: 650;
+  min-height: 46px;
+  margin-top: 6px;
+  color: #375c20;
+  font-size: 0.9rem;
+}
+.shortcut-copy label {
+  display: block;
+  color: var(--muted);
+  font-size: 0.84rem;
+  margin-top: 4px;
+}
+.shortcut-copy label input {
+  margin-top: 6px;
+  font-size: 1rem;
+  width: 100%;
+}
+.shortcut-copy .text-btn {
+  font-size: 0.87rem;
+  min-height: 43px;
+}
+.shortcut-copy .text-btn code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.83rem;
+}
+.shortcut-fields {
+  margin-block: 10px;
+}
+.shortcut-fields section {
+  background: var(--soft);
+  padding: 12px 14px 7px;
+  border-radius: 14px;
+}
+.shortcut-fields section + section {
+  margin-top: 6px;
+}
+.shortcut-fields strong {
+  font-size: 0.89rem;
+}
+.shortcut-fields small {
+  font-weight: 500;
+  color: var(--muted);
+}
+.shortcut-fields section > div {
+  justify-content: space-between;
+  font-size: 0.83rem;
+  color: var(--muted);
+}
+.shortcut-fields section > div > span {
+  white-space: nowrap;
+}
+.shortcut-controls {
+  justify-content: space-between;
+}
+.shortcut-controls .text-btn {
+  min-height: 44px;
+}
+@media (max-width: 370px) {
+  .shortcut-status {
+    padding-inline: 11px;
+  }
+  .shortcut-head,
+  .shortcut-goals {
+    gap: 7px;
+  }
+  .shortcut-icon {
+    width: 31px;
+    height: 31px;
+  }
+  .shortcut-head > div,
+  .shortcut-goals > span {
+    font-size: 0.88rem;
+  }
+  .shortcut-goals > svg:first-child {
+    margin-inline: 6px;
+  }
+  .shortcut-head .text-btn svg {
+    display: none;
+  }
+  .shortcut-fields section {
+    padding-inline: 10px;
+  }
+}

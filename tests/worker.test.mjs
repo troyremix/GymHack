@@ -132,3 +132,220 @@ test("production artifact authenticates, serves and persists an isolated journal
   assert.equal(deletion.status, 200)
   assert.equal((await request(url)).status, 404)
 })
+
+import { relay } from "../integrations/iphone/receiver.mjs"
+const endpoint = "https://gymhack-health-in.vernalbarge4.chatgpt.site/sync"
+const service = { JOURNAL_SERVICE_TOKEN: "offline-service-placeholder" }
+const json = { "Content-Type": "application/json" }
+const writeRequest = (key, data, url = endpoint) =>
+  new Request(url, {
+    method: "POST",
+    headers: {
+      ...json,
+      "X-GymHack-Key": key,
+      Cookie: "must-stay-local",
+      Authorization: "Bearer never-forward",
+      "oai-authenticated-user-id": "untrusted",
+      "X-GymHack-Account": "untrusted",
+    },
+    body: JSON.stringify(data),
+  })
+test("the stateless receiver is write-only and never leaks or forwards arbitrary data from the private response", async () => {
+  const key = "f".repeat(64)
+  const never = () => assert.fail("should not reach upstream")
+  for (const [request, status] of [
+    [new Request(endpoint), 405],
+    [new Request(endpoint.replace("/sync", "/api/entries")), 404],
+    [writeRequest(key, {}, endpoint + "?url=https://example.org"), 404],
+    [writeRequest("bad", {}), 401],
+    [writeRequest(key, { vo2: "x".repeat(8192) }), 413],
+    [new Request(endpoint, { method: "POST", headers: { "X-GymHack-Key": key }, body: "{}" }), 415],
+  ]) {
+    const r = await relay(request, service, never)
+    assert.equal(r.status, status)
+    assert.equal(r.headers.get("Access-Control-Allow-Origin"), null)
+  }
+  assert.equal((await relay(writeRequest(key, {}), {}, never)).status, 503)
+  for (const fake of [
+    new Response("please log in", { status: 200, headers: { "Content-Type": "text/html" } }),
+    Response.json({ ok: true, private: true }),
+    Response.redirect("https://example.org/login"),
+  ]) {
+    const r = await relay(writeRequest(key, {}), service, async () => fake)
+    assert.equal(r.status, 503)
+  }
+  let checked = false
+  const r = await relay(writeRequest(key, {}), service, async (url, init) => {
+    assert.equal(url, "https://gymhack-journal.vernalbarge4.chatgpt.site/api/shortcut/submit")
+    assert.deepEqual(init.headers, {
+      ...json,
+      "X-GymHack-Key": key,
+      "OAI-Sites-Authorization": "Bearer " + service.JOURNAL_SERVICE_TOKEN,
+    })
+    assert.equal(init.redirect, "error")
+    assert.equal(init.method, "POST")
+    checked = true
+    return Response.json(
+      { private: "sensitive" },
+      { headers: { "X-GymHack-Writer": "v1", "Set-Cookie": "private=hidden" } },
+    )
+  })
+  assert.ok(checked)
+  assert.equal(r.status, 200)
+  assert.equal(r.headers.get("Set-Cookie"), null)
+  assert.doesNotMatch(await r.text(), /private|sensitive|offline-service/)
+})
+
+test("paired phone → relay → private production writer recalculates once, protects edits and revokes keys", async (t) => {
+  const mf = await createWorker()
+  t.after(() => mf.dispose())
+  const root = "https://gymhack-test.example"
+  const owner = "shortcut-owner-fixture"
+  const headersFor = (id) => ({
+    ...json,
+    "oai-authenticated-user-id": id,
+    "X-GymHack-Account": createHash("sha256")
+      .update("gymhack:" + id)
+      .digest("hex"),
+  })
+  const headers = headersFor(owner)
+  const api = (path, method = "GET", body, h = headers) =>
+    mf.dispatchFetch(root + "/api/" + path, { method, headers: h, body: body && JSON.stringify(body) })
+  const status = async () => (await api("shortcut")).json()
+  const pair = async () => {
+    const r = await api("shortcut", "POST", { timezone: "UTC" })
+    assert.equal(r.status, 200)
+    assert.match(r.headers.get("cache-control"), /no-store/)
+    const cfg = await r.json()
+    assert.match(cfg.key, /^[0-9a-f]{64}$/)
+    return cfg.key
+  }
+  const send = (key, samples) =>
+    relay(writeRequest(key, samples), service, async (url, init) => {
+      // The hosted gateway consumes its own service header. There is no signed-in visitor.
+      const h = new Headers(init.headers)
+      h.delete("OAI-Sites-Authorization")
+      return mf.dispatchFetch(root + new URL(url).pathname, {
+        method: init.method,
+        headers: h,
+        body: init.body,
+      })
+    })
+  assert.deepEqual(await status(), { paired: false })
+  assert.equal((await api("shortcut", "GET", null, {})).status, 401)
+  assert.equal(
+    (await api("shortcut", "POST", { timezone: "UTC" }, { ...headers, "Sec-Fetch-Site": "cross-site" }))
+      .status,
+    403,
+  )
+  assert.equal((await api("shortcut", "POST", { timezone: "not-valid" })).status, 422)
+  assert.equal((await api("shortcut", "POST", { timezone: "UTC", owner: "another" })).status, 422)
+  assert.equal((await api("shortcut/submit", "GET")).status, 405)
+  const key = await pair()
+  const info = await status()
+  assert.equal(info.paired, true)
+  assert.equal(info.timezone, "UTC")
+  assert.ok(!("digest" in info || "key" in info || "owner" in info || "receipt" in info))
+  const db = await mf.getD1Database("DB")
+  const pairRecord = await db.prepare("SELECT * FROM health_shortcuts").first()
+  assert.equal(JSON.stringify(pairRecord).includes(key), false)
+  assert.deepEqual(await (await api("shortcut", "GET", null, headersFor("other"))).json(), { paired: false })
+  assert.equal((await send("1".repeat(64), {})).status, 401)
+  assert.equal((await send(key, { preferences: {} })).status, 422)
+  assert.equal((await send(key, { bodyMass: "bad" })).status, 422)
+  const date = (daysAgo) => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10)
+  const today = date(0),
+    day = date(1),
+    old = date(9)
+  const profile = { age: 30, height: 180, weight: 80, goal: "maintain", sex: "male", activity: "moderate" }
+  const prefs = {
+    id: "preferences",
+    kind: "preferences",
+    created: Date.now(),
+    date: date(10),
+    profile,
+    goalMode: "auto",
+    kcal: 2760,
+    protein: 128,
+    carbs: 389,
+    fat: 77,
+    fiber: 39,
+    times: { protein: "20:00", creatine: "09:00", fish: "12:30", vitamin: "09:00" },
+    doses: { creatine: "", fish: "", vitamin: "" },
+  }
+  const commit = async (data, id = data.id) => {
+    const result = await api("entries", "POST", [{ id, rev: Date.now() + 1000 + "-" + randomUUID(), data }])
+    assert.equal(result.status, 200)
+  }
+  const entries = async () => (await (await api("entries")).json()).changes
+  const preferences = async () => (await entries()).find((e) => e.id === "preferences").data
+  await commit(prefs)
+  const samples = {
+    bodyMass: "82|kg|" + day + " 08:11:00",
+    vo2: "43.4|mL/kg/min|" + old + " 15:00:00",
+    rhr: "58|bpm|" + day + " 09:12:34",
+  }
+  const received = await send(key, samples)
+  assert.equal(received.status, 200)
+  const text = await received.text()
+  assert.doesNotMatch(text, /weight|imported|digest|kcal|profile|43\.4|82|bodyMass|preferences/)
+  const recorded = await entries()
+  assert.equal(recorded.length, 4)
+  const goals = await preferences()
+  assert.equal(goals.profile.weight, 82)
+  assert.equal(goals.kcal, 2790)
+  assert.equal(goals.protein, 131)
+  assert.equal(goals.goalHistory[0].before, today)
+  assert.equal(goals.goalHistory[0].kcal, 2760)
+  assert.equal(goals.weightDate, day)
+  assert.equal((await status()).imported, 3)
+  assert.equal((await status()).weightStatus, "updated")
+  assert.equal(recorded.find((e) => e.data.metric === "vo2").data.date, old)
+  assert.equal((await send(key, samples)).status, 200)
+  assert.deepEqual(await entries(), recorded)
+  assert.equal((await status()).skipped, 3)
+  const before = await send(key, { bodyMass: "79|kg|" + old, rhr: "invalid" })
+  assert.equal(before.status, 200)
+  assert.equal((await status()).invalid, 1)
+  assert.equal((await status()).weightStatus, "older")
+  assert.deepEqual(await preferences(), goals)
+  const later = await send(key, { bodyMass: "83|kg|" + day + " 10:12:00" })
+  assert.equal(later.status, 200)
+  assert.equal((await preferences()).profile.weight, 83)
+  const manualId = "health:" + day + ":rhr"
+  await commit({
+    id: manualId,
+    kind: "health",
+    metric: "rhr",
+    source: "手动",
+    date: day,
+    created: Date.now(),
+    value: 55,
+  })
+  const vo2Id = "health:" + old + ":vo2"
+  await commit(null, vo2Id)
+  assert.equal(
+    (
+      await send(key, {
+        rhr: "57|bpm|" + day + " 18:00:00",
+        vo2: "45|mL/kg/min|" + old + " 19:00:00",
+        bodyMass: "183|kg|" + day + " 19:00:01",
+      })
+    ).status,
+    200,
+  )
+  assert.equal((await status()).skipped, 2)
+  assert.equal((await status()).weightStatus, "review")
+  assert.equal((await preferences()).profile.weight, 83)
+  assert.equal((await entries()).find((e) => e.id === manualId).data.value, 55)
+  assert.equal((await entries()).find((e) => e.id === vo2Id).data, null)
+  const newKey = await pair()
+  assert.notEqual(key, newKey)
+  assert.equal((await send(key, samples)).status, 401)
+  assert.equal((await send(newKey, samples)).status, 200)
+  assert.equal((await api("shortcut", "DELETE")).status, 200)
+  assert.deepEqual(await status(), { paired: false })
+  const after = await entries()
+  assert.equal((await send(newKey, { bodyMass: 85, bodyMassDate: today })).status, 401)
+  assert.deepEqual(await entries(), after)
+})
