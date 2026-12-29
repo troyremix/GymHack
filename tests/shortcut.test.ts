@@ -190,6 +190,8 @@ test("the installed shortcut accepts iPhone text in Chinese, English and Unicode
     "2026-12-27 00:30:00",
     "2026‑12‑27 12:30 AM",
     "Dec 27, 2026 at 12:30\u202fAM",
+    "27 Dec 2026, 00:30:00",
+    "27 December 2026 at 12:30 am",
     "2026年12月27日凌晨12:30",
     "2026/12/26 16:30:00 +0000",
     "2026-12-26T16:30Z",

@@ -57,11 +57,12 @@ function calendar(raw: string) {
   if (ymd) return [ymd[1], ymd[3], ymd[4], ymd[5]]
   const cn = raw.match(/^(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日(.*)$/)
   if (cn) return cn.slice(1)
-  const named = raw.match(/^([a-z]+)\.? (\d{1,2}),? (\d{4})(.*)$/i)
+  // English Shortcuts can put the day on either side of a spelled month.
+  const named = raw.match(/^(?:([a-z]+)\.? (\d{1,2})|(\d{1,2}) ([a-z]+)\.?),? (\d{4})(?=$|[ ,])(.*)$/i)
   if (named) {
-    const name = named[1].toLowerCase()
+    const name = (named[1] || named[4]).toLowerCase().replace(/^sept$/, "sep")
     const index = englishMonths.findIndex((m) => m === name || m.slice(0, 3) === name)
-    if (index >= 0) return [named[3], String(index + 1), named[2], named[4]]
+    if (index >= 0) return [named[5], String(index + 1), named[2] || named[3], named[6]]
   }
   const short = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?=$|[ ,])(.*)$/)
   if (!short) return

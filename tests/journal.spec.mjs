@@ -1,5 +1,5 @@
 import "../scripts/sites-env.mjs"
-import { test, expect } from "@playwright/test"
+import { test as base, expect } from "@playwright/test"
 import { readFile, mkdir } from "node:fs/promises"
 import { resolve, extname, sep } from "node:path"
 import sharp from "sharp"
@@ -45,11 +45,23 @@ const openTab = async (page, name) => {
   await page.getByRole("navigation").getByRole("button", { name, exact: true }).click()
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
 }
-test.beforeEach(async ({ page }) => {
-  const worker = await createWorker()
-  page.once("close", () => {
-    void worker.dispose()
-  })
+// Wait for WebKit's in-flight status refreshes before disposing Miniflare.
+// A fire-and-forget page close can otherwise break the next test's setup.
+const test = base.extend({
+  journal: async ({ page }, use) => {
+    const worker = await createWorker()
+    try {
+      await use(worker)
+    } finally {
+      try {
+        await page.unrouteAll({ behavior: "wait" })
+      } finally {
+        await worker.dispose()
+      }
+    }
+  },
+})
+test.beforeEach(async ({ page, journal: worker }) => {
   const errors = []
   page.on("pageerror", (e) => errors.push(e.message.slice(0, 220)))
   page.on("console", (m) => {
