@@ -1,0 +1,146 @@
+"use client"
+import { useState, useMemo } from "react"
+import {
+  Check,ChevronDown,ClipboardPaste, ClipboardList, Dumbbell, FileText, ListChecks,
+  Mic, PencilLine, Plus, Repeat2, Play, Trash2, BookOpen, CircleCheck, CalendarDays,
+} from "lucide-react"
+import { base,byKind, type Exercise,type PlanDay, type SetInput } from "../lib/model"
+import { parsePlan, samplePlan, progress, prescription, repCount } from "../lib/plan"
+import { guideFor,similar } from "../lib/exercises"
+import { pretty,shortDate } from "../lib/date"
+import { Panel, PageHeading, DateCaption, ProgressLine, Tick, Submit, SectionTitle, DeleteButton, useApp, ErrorMsg } from "./shared"
+
+function saveText(days:PlanDay[]){
+  return days.map(d=>[d.title,d.note,...d.exercises.map(x=>`${x.name} ${x.load!==null?x.load+"kg ":""}${x.sets}组${x.reps?" × "+x.reps:""}${x.note?"，"+x.note:""}`)].filter(Boolean).join("\n")).join("\n\n")
+}
+export function PlanImport(){
+  const {save,close,days,go,setError,entries,remove}=useApp()
+  const [input,change]=useState("")
+  const [issue,setIssue]=useState("")
+  const parsed=useMemo(()=>parsePlan(input),[input])
+  const count=parsed.days.reduce((a,d)=>a+d.exercises.length,0)
+  const tooMuch=parsed.days.length>90||parsed.days.some(d=>d.exercises.length>80)
+  const old=byKind(entries,"plan")[0]
+  const onSave=async()=>{
+    if(tooMuch||!count)return
+    const patch={entry:{...base(undefined,"plan"),kind:"plan" as const,days:parsed.days}}
+    if(await save([patch],`已导入 ${parsed.days.length} 天 · ${count} 个动作`,true)){close();go("plan")}
+  }
+  const paste=async()=>{
+    try{
+      const text=await navigator.clipboard.readText()
+      if(!text.trim())throw new Error()
+      change(text.slice(0,40000))
+      setIssue(text.length>40000?"内容超过四万字，请分段粘贴":"")
+    }catch{setIssue("请长按上方输入框，选择「粘贴」")}
+  }
+  return <Panel title={days.length?"更新训练计划":"导入训练计划"} wide footer={<Submit disabled={!count||tooMuch} onClick={onSave}>
+    {old?"替换当前计划":"保存训练计划"}{count>0?` · ${count} 个动作`:""}</Submit>}>
+    <div className="stack">
+      <p className="muted">粘贴 AI 生成的计划、清单或 Markdown 表格。建议按天分段，每行一个动作。</p>
+      <textarea className="plan-text" aria-label="训练计划文本" rows={7} maxLength={40000}
+        value={input} placeholder={"周一 · 上肢\n杠铃卧推 4 × 8，休息 90 秒\n哑铃划船 3 组，每组 10 次\n\n周三 · 下肢\n深蹲 5 × 5"} onChange={e=>{change(e.target.value);setIssue("");setError("")}}/>
+      <div className="split">
+        <button className="text-btn" onClick={paste}><ClipboardPaste size={18}/>粘贴</button>
+        {days.length>0&&<button className="text-btn" onClick={()=>change(saveText(days))}>编辑现有计划</button>}
+        <button className="text-btn" onClick={()=>{change(samplePlan);setIssue("")}}>填入示例</button>
+      </div>
+      <ErrorMsg message={issue||(tooMuch?"计划太长，请减少训练日或动作数量":"")}/>
+      {input.trim()&&<div className="stack">
+        <strong>导入预览 · {parsed.days.length} 天</strong>
+        {parsed.days.map(d=><div className="preview-day" key={d.id}>
+          <h3>{d.title}</h3>{d.note&&<p>{d.note}</p>}
+          {d.exercises.map(e=><div key={e.id} className="preview-item"><div className="line"><b>{e.name}</b><span>{prescription(e)}</span></div>{e.note&&<small>{e.note}</small>}</div>)}
+        </div>)}
+        {!count&&<p className="subtle">还没有识别到动作。试试「卧推 3×8」这样的写法。</p>}
+        {!!parsed.skipped.length&&<div className="soft-note warning"><strong>有 {parsed.skipped.length} 行未被识别</strong>以下内容不会导入，请检查上面的原文。
+          <ul>{parsed.skipped.map((s,i)=><li key={i}>{s}</li>)}</ul></div>}
+      </div>}
+      {old&&<p className="subtle">这里保存一份当前计划。更新会替换原计划，已记录的训练会保留。</p>}
+      {old&&<DeleteButton label="移除计划" onClick={async()=>{if(await remove(old,"已移除训练计划"))close()}}/>}
+    </div>
+  </Panel>
+}
+
+function EmptyPlan(){
+  const {open}=useApp()
+  return <div className="plan-empty">
+    <section className="plan-invite">
+      <div className="invite-visual"><ClipboardList size={34}/></div>
+      <h2>把训练计划贴进来</h2>
+      <p>按训练日整理动作、组数和次数。练完一组就能登记，也可以直接说出实际重量。</p>
+      <button className="btn primary large" onClick={()=>open({kind:"planImport"})}><ClipboardPaste size={19}/>粘贴计划</button>
+    </section>
+    <section className="surface example-plan">
+      <div className="eyebrow"><FileText size={17}/>可识别的格式示例</div>
+      <p>周一 · 上肢训练</p>
+      <div className="line"><strong>杠铃卧推</strong><span>4组 × 6–8次</span></div>
+      <div className="line"><strong>坐姿划船</strong><span>3组 × 10次</span></div>
+      <p>周三 · 下肢训练</p>
+      <div className="line"><strong>深蹲</strong><span>5 × 5</span></div>
+      <div className="line"><strong>罗马尼亚硬拉</strong><span>3 × 8</span></div>
+      <p className="subtle">支持普通文本、Markdown 表格和动作说明。</p>
+    </section>
+  </div>
+}
+function ExerciseRow({item,count,action}:{item:Exercise;count:number;action:()=>void}){
+  const [expanded,set]=useState(false)
+  const guide=guideFor(item.name)
+  const done=count>=item.sets
+  return <div className={"exercise"+(done?" completed":"")}>
+    <div className="exercise-main">
+      <button className="exercise-detail" onClick={()=>set(!expanded)} aria-expanded={expanded}>
+        {done?<CircleCheck className="done-icon" size={25}/>:<span className="set-count">{Math.min(count,item.sets)}<small>/{item.sets}</small></span>}
+        <div className="row-main"><strong>{item.name}</strong><small>{prescription(item)}</small></div>
+        <ChevronDown className={expanded?"rotated":""} size={16}/>
+      </button>
+      <button onClick={action} className={"btn "+(done?"passive":"primary")} aria-label={item.name+" 记一组"}><Plus size={16}/>{done?"加组":"记一组"}</button>
+    </div>
+    {expanded&&<div className="exercise-cue">{item.note&&<p><strong>计划提示</strong>{item.note}</p>}
+      {guide?<p><strong>{guide.group} · 动作要点</strong>{guide.cue}</p>:!item.note?<p>暂无内置指导。可在导入的动作行后补充动作要点。</p>:null}
+    </div>}
+  </div>
+}
+export function PlanPage(){
+  const {days,day,todayRows,entries,save,date,open,speak,busy}=useApp()
+  const [selected,set]=useState(day?.id||"")
+  const showing=days.find(d=>d.id===selected)||day||days[0]
+  const workout=byKind(todayRows,"workout")
+  const report=showing&&progress(showing,workout)
+  const record=(item:Exercise)=>{
+    const last=byKind(entries,"workout").find(w=>similar(w.name,item.name))
+    const {value,unit}=repCount(item.reps)
+    const init:SetInput={
+      name:item.name,kg:item.load??last?.kg??(guideFor(item.name)?.body?0:null),
+      sets:1,reps:value??last?.reps??null,unit,planItem:item.id,
+    }
+    open({kind:"workout",initial:init,dayId:showing.id})
+  }
+  const choose=async()=>{
+    const session={...base(date,"session:"+date),kind:"session" as const,day:showing.id}
+    await save([{entry:session}],`已安排到 ${shortDate(date)}`,true)
+  }
+  return <>
+    <PageHeading title="训练计划" subtitle={<DateCaption/>} action={!!days.length&&<button className="btn light" onClick={()=>open({kind:"planImport"})}><ClipboardPaste size={18}/>更新计划</button>}/>
+    {showing?<div className="plan-grid">
+      <div className="day-options" role="group" aria-label="选择训练日">
+        {days.map((d,i)=><button key={d.id} aria-pressed={d.id===showing.id} onClick={()=>set(d.id)}>
+          <div><strong>{d.title}</strong><small>{d.exercises.length?d.exercises.length+" 个动作":"休息日"}</small></div>
+          {day?.id===d.id&&<Check size={18}/>}
+        </button>)}
+      </div>
+      <section className="surface plan-body">
+        <div className="section-title"><h2>{showing.title}</h2>
+          {showing.id===day?.id?<button className="btn primary" onClick={speak}><Mic size={18}/>语音记录</button>:<button className="btn primary" onClick={choose} disabled={busy}><CalendarDays size={17}/>安排到这天</button>}
+        </div>
+        {showing.note&&<p className="muted">{showing.note}</p>}
+        {!!report.total&&<>
+          <div className="report-row"><span>{report.total===report.done?"训练完成":"完成进度"}</span><strong>{report.done} / {report.total} 组</strong></div><ProgressLine amount={report.done} max={report.total}/>
+          <div className="exercises">{showing.exercises.map(e=><ExerciseRow key={e.id} item={e} count={report.counts.get(e.id)||0} action={()=>record(e)}/>)}</div>
+          <p className="subtle action-tip"><BookOpen size={16}/>轻点动作查看指导。记录时可改为实际重量和次数。</p>
+        </>}
+        {!report.total&&<p className="muted rest">休息日，没有安排训练动作。</p>}
+      </section>
+    </div>:<EmptyPlan/>}
+  </>
+}
