@@ -11,11 +11,12 @@ import {
   Keyboard,
   PencilLine,
   Plus,
-  SquarePen,
   Sun,
   Trophy,
 } from "lucide-react"
 import { pretty, shortDate, timeOf, validDay } from "../lib/date"
+import { revisionsByKey } from "../lib/bests"
+import { WorkoutRows } from "./WorkoutRows"
 import { PersonalBests } from "./PersonalBests"
 import { assistedLift, exerciseKey, guideFor, guides, similar, exerciseNames } from "../lib/exercises"
 import { benchmarksOf, byKind, makeWorkout, type SetInput, type Workout, units } from "../lib/model"
@@ -181,6 +182,7 @@ function TrainingLog() {
   const training = byKind(todayRows, "workout")
   const grouped = groupSets(training)
   const baselines = benchmarksOf(entries)
+  const revisions = revisionsByKey(entries, date)
   const history = byKind(entries, "workout").filter((w) => w.date < date)
   const recent = groupSets(history).slice(0, 4)
   const workVolume = volume(training)
@@ -205,6 +207,7 @@ function TrainingLog() {
               g.entries,
               history.filter((w) => similar(w.name, g.name)),
               baselines.find((item) => item.date <= date && similar(item.name, g.name)),
+              revisions.get(exerciseKey(g.name)),
             )
             const best = stats.reasons.length > 0
             return (
@@ -267,20 +270,7 @@ function TrainingLog() {
                         {stats.reasons.length > 0 && <b>{stats.reasons.join(" · ")}</b>}
                       </p>
                     )}
-                    {g.entries.map((e) => (
-                      <button
-                        key={e.id}
-                        className="line-button"
-                        onClick={() => open({ kind: "workout", entry: e })}
-                      >
-                        <small>{timeOf(e.created)}</small>
-                        <span>
-                          {e.warmup ? "热身 · " : ""}
-                          {formatSet(e)}
-                        </span>
-                        <SquarePen size={16} />
-                      </button>
-                    ))}
+                    <WorkoutRows entries={g.entries} />
                     <button
                       className="text-btn"
                       onClick={() => open({ kind: "workout", initial: setFrom(g.entries[0]) })}
@@ -434,7 +424,7 @@ export function WorkoutPanel({
           inputEntries({ date: when, items: [set], review: "", edit: correctLast }),
           correctLast,
         )
-      : [{ entry: entry ? { ...entry, ...set, date: when } : makeWorkout(set, when) }]
+      : [{ entry: entry ? { ...entry, ...set, date: when } : makeWorkout(set, when), expectedWorkout: entry }]
     if (dayId)
       patches.push({
         entry: sessionFor(

@@ -68,7 +68,23 @@ export const benchmarkSchema = z
   })
   .strict()
 export type Benchmark = z.infer<typeof benchmarkSchema>
+// One editable record per movement. "date" is the day achieved, whereas
+// "created" and "adjustedOn" mark the most recent edit on the user's device.
+export const bestRevisionSchema = z
+  .object({
+    ...common,
+    kind: z.literal("personalBest"),
+    id: z.string().regex(/^pr:[0-9a-f]{64}$/),
+    name,
+    kg: number(2000).positive(),
+    reps: whole(86400).nullable(),
+    adjustedOn: date,
+  })
+  .strict()
+  .refine((r) => r.date <= r.adjustedOn)
+export type BestRevision = z.infer<typeof bestRevisionSchema>
 const record = z.discriminatedUnion("kind", [
+  bestRevisionSchema,
   z.object({
     ...common,
     kind: z.literal("benchmarks"),

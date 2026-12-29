@@ -2,6 +2,12 @@
 
 **[下载已签名的 iPhone 快捷指令](https://raw.githubusercontent.com/troyremix/GymHack/6914245a30ff2caacdb43dae3301519d5f291fa8/public/GymHack%20%E5%81%A5%E5%BA%B7%E5%90%8C%E6%AD%A5.shortcut)** · [打开 GymHack 生成配对密钥](https://gymhack-journal.vernalbarge4.chatgpt.site/#health-sync)
 
+## 已配对时立即同步
+
+解锁 iPhone，打开 GymHack 的「健康 → 立即同步」。如果系统询问是否打开「快捷指令」，允许后回到 GymHack 查看同步结果。按钮通过系统链接运行名为「GymHack 健康同步」的本机指令，链接中只有指令名。原来的每日自动化照常运行。
+
+页面只用当前配对的新回执判断此次结果。显示「暂无新数据」时，服务端已收到请求，没有新增记录。等待约 15 秒仍未收到回执时，先确认已安装的名字完全一致、网络畅通且已授权。可到「每日同步」查看详情，或在系统「快捷指令」中运行一次。已正常配对时不用重新生成密钥。
+
 ## 旧指令只询问了步数权限
 
 请换用上方的第 2 版。旧指令无法从步数还原体重、静息心率或心肺适能。无需删除日志或清除网站数据。

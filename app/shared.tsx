@@ -1,6 +1,7 @@
 "use client"
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Check, ChevronDown, Minus, Plus, X, LoaderCircle, TriangleAlert } from "lucide-react"
+import type { PersonalBest } from "../lib/bests"
 import type { JournalState, Patch } from "../lib/journal"
 import type {
   Entry,
@@ -19,6 +20,7 @@ import { dayKey, rangeDays, shortDate, weekName } from "../lib/date"
 export type Tab = "today" | "plan" | "food" | "photos" | "health"
 export type Sheet =
   | { kind: "quickWorkout" }
+  | { kind: "best"; record: PersonalBest }
   | {
       kind: "workout"
       initial?: SetInput
@@ -218,14 +220,16 @@ export function DateField({
   value,
   onChange,
   max = dayKey(),
+  label = "记录日期",
 }: {
   value: string
   onChange: (s: string) => void
   max?: string
+  label?: string
 }) {
   return (
     <label className="field">
-      <span>记录日期</span>
+      <span>{label}</span>
       <input type="date" value={value} max={max} onChange={(e) => onChange(e.target.value)} />
     </label>
   )

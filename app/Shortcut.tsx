@@ -17,18 +17,15 @@ import { shortcutURL } from "../lib/shortcut"
 import { metricKeys, metrics } from "../lib/model"
 import type { WeightAction } from "../lib/weight-goals"
 import { ErrorMsg, Panel, useApp } from "./shared"
+import {
+  label,
+  received as hasSamples,
+  requestShortcut,
+  runURL,
+  shortcutListeners,
+  type Status,
+} from "./shortcut-status"
 
-type Status = {
-  paired: boolean
-  timezone?: string
-  linked?: number
-  last?: number | null
-  imported?: number | null
-  skipped?: number | null
-  invalid?: number | null
-  diagnostics?: string | null
-  weightStatus?: WeightAction | null
-}
 const messages: Partial<Record<WeightAction, string>> = {
   updated: "营养目标已按新体重重算",
   same: "体重未变，沿用当前目标",
@@ -42,9 +39,7 @@ const fields = [
   ["rhr", "静息心率", "次/分"],
   ["vo2", "心肺适能", "mL/kg/min"],
 ] as const
-const label = "GymHack 健康同步"
 const fmt = "yyyy-MM-dd HH:mm:ss"
-const runURL = "shortcuts://run-shortcut?name=" + encodeURIComponent(label)
 
 const causes = new Map([
   ["missingValue", "缺少数值，请检查健康读取权限"],
@@ -381,19 +376,14 @@ export function ShortcutPanel() {
       setConfirm(undefined)
       setError("")
       try {
-        const response = await fetch("/api/shortcut", {
+        const { key, status: current } = await requestShortcut(
+          account,
+          AbortSignal.timeout(20000),
           method,
-          headers: { "X-GymHack-Account": account, "Content-Type": "application/json" },
-          body: method === "POST" ? JSON.stringify({ timezone }) : undefined,
-          cache: "no-store",
-          redirect: "error",
-          signal: AbortSignal.timeout(20000),
-        })
-        if (!response.ok || !response.headers.get("Content-Type")?.startsWith("application/json"))
-          throw Error()
-        const { key, ...current } = (await response.json()) as Status & { key?: string }
-        if (typeof current.paired !== "boolean" || (method === "POST" && !key)) throw Error()
+          timezone,
+        )
         setStatus(current)
+        for (const notify of shortcutListeners) notify(account, current)
         if (method === "POST" || !current.paired || current.last || generation.current !== current.linked)
           setSecret(key ?? "")
         generation.current = current.linked
@@ -421,7 +411,7 @@ export function ShortcutPanel() {
   }, [update])
   const paired = !!status?.paired
   const linked = prefs.goalMode === "auto" && prefs.profile && prefs.followWeight !== false
-  const received = !!status?.last && !!(status.imported || status.skipped)
+  const received = hasSamples(status)
   const retry = !!status?.last && (!received || !!status.invalid)
   const issues = status?.diagnostics?.split(";") ?? []
   // Old receipts recorded only the shape of an unknown alphabetic unit.
@@ -554,6 +544,10 @@ export function ShortcutPanel() {
         <Setup paired={paired} active={!!status?.last} />
         {paired && (
           <>
+            <p className="subtle">
+              在 iPhone 健康页点「立即同步」。若未打开指令，请确认已安装且名称为「{label}
+              」，或在「快捷指令」中手动运行。
+            </p>
             <p className="subtle">
               同步时区 · {status?.timezone}。
               {timezone !== status?.timezone ? "当前时区不同，重新配对可更新。" : ""}

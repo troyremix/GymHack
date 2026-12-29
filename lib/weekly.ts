@@ -1,7 +1,8 @@
 import { base, benchmarksOf, byKind, totals, type Entry, type Preferences, type Food } from "./model"
 import { rangeDays, shift, weekday, pretty, round } from "./date"
 import { goalsForDay, directions, estimateTargets, previousGoals } from "./targets"
-import { canonical, guideFor, similar } from "./exercises"
+import { canonical, exerciseKey, guideFor, similar } from "./exercises"
+import { revisionsByKey } from "./bests"
 import { records, sessionDay, volume, progression } from "./training"
 import { dayForDate, progress } from "./plan"
 
@@ -69,6 +70,7 @@ export function weekly(entries: Entry[], prefs: Preferences, today: string, prev
   }
   const prs: string[] = []
   const baseline = benchmarksOf(entries)
+  const revisions = revisionsByKey(entries, end)
   for (const w of current) group(w.name).sets += w.sets
   const names = [...new Set(current.map((w) => canonical(w.name)))]
   for (const name of names) {
@@ -76,6 +78,7 @@ export function weekly(entries: Entry[], prefs: Preferences, today: string, prev
       current.filter((w) => similar(w.name, name)),
       past.filter((w) => similar(w.name, name)),
       baseline.find((w) => w.date <= end && similar(w.name, name)),
+      revisions.get(exerciseKey(name)),
     )
     if (stats.reasons.length) prs.push(name + " · " + stats.reasons[0])
   }

@@ -2,6 +2,7 @@ import { assistedLift, canonical, guideFor, similar } from "./exercises"
 import {
   base,
   type Benchmark,
+  type BestRevision,
   type Workout,
   type Exercise,
   type SetInput,
@@ -150,7 +151,19 @@ export function strength(rows: Workout[]) {
   }
   return { kg, reps, estimate: round(estimate), volume: volume(work) }
 }
-export function records(rows: Workout[], history: Workout[], baseline?: Benchmark) {
+// A backfill for an earlier day and an edit to an old set must not undo a
+// correction. A new set on the same day can still beat it.
+export function afterRevision(row: Workout, revision: BestRevision) {
+  return row.date >= revision.adjustedOn && row.created > revision.created
+}
+function bestSince(rows: Workout[], revision: BestRevision, assisted: boolean, kg = 0) {
+  for (const w of rows) {
+    if (w.warmup || w.unit !== "次" || !w.kg || !afterRevision(w, revision)) continue
+    if (improves(w.kg, kg, assisted)) kg = w.kg
+  }
+  return kg
+}
+export function records(rows: Workout[], history: Workout[], baseline?: Benchmark, revision?: BestRevision) {
   const current = strength(rows)
   const past = history.filter((w) => !w.warmup && w.unit === "次")
   const previous = strength(past)
@@ -158,8 +171,15 @@ export function records(rows: Workout[], history: Workout[], baseline?: Benchmar
   const bestReps = atWeight.reduce((n, e) => Math.max(n, e.reps || 0), 0)
   const reasons = []
   const assisted = !!baseline?.assisted || (!!rows[0] && assistedLift(rows[0].name))
-  const reference = baseline && improves(baseline.kg, previous.kg, assisted) ? baseline.kg : previous.kg
-  if (reference > 0 && improves(current.kg, reference, assisted))
+  // Only the load record is editable. Keep session stats, rep comparisons
+  // and estimated 1RM grounded in all real sets.
+  const reference = revision
+    ? bestSince(past, revision, assisted, revision.kg)
+    : baseline && improves(baseline.kg, previous.kg, assisted)
+      ? baseline.kg
+      : previous.kg
+  const achieved = revision ? bestSince(rows, revision, assisted) : current.kg
+  if (reference > 0 && improves(achieved, reference, assisted))
     reasons.push(assisted ? "辅助更少" : "重量新高")
   if (bestReps > 0 && current.reps > bestReps) reasons.push("同重量次数新高")
   if (previous.estimate > 0 && current.estimate > previous.estimate) reasons.push("预估 1RM 新高")

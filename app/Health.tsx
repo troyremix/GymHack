@@ -35,7 +35,6 @@ import {
   ErrorMsg,
   DeleteButton,
   Panel,
-  PageHeading,
   Numeric,
   Tabs,
   Tick,
@@ -46,6 +45,7 @@ import {
 } from "./shared"
 
 import { Weekly } from "./Weekly"
+import { HealthHeading } from "./HealthSync"
 
 const metricIcons = { vo2: Wind, rhr: HeartPulse, hrv: Activity, bodyMass: Scale, bodyFat: Percent }
 function recentLabel(day: string, today: string) {
@@ -164,20 +164,7 @@ export function HealthPage() {
   const latest = all.at(-1)
   return (
     <>
-      <PageHeading
-        title="健康趋势"
-        subtitle={
-          <button className="text-btn health-sync-link" onClick={() => open({ kind: "shortcut" })}>
-            <RefreshCw size={15} /> 每日同步 <ChevronRight size={14} />
-          </button>
-        }
-        action={
-          <button className="btn primary" onClick={() => open({ kind: "healthImport" })}>
-            <FileUp size={18} />
-            导入数据
-          </button>
-        }
-      />
+      <HealthHeading />
       {needsReview && (
         <button
           className="review-weight"

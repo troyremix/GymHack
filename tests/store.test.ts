@@ -348,3 +348,79 @@ test("a stale undo cannot overwrite another edit or partially restore a split se
   ])
   await assert.rejects(journal.save([{ entry: last, expectedWorkout: updated }]), /已变更/)
 })
+
+test("quick deletion and undo reject a changed workout including a concurrent restoration", async (t) => {
+  const { send, sql } = memory()
+  let state = initialState
+  const journal = new Journal(
+    await account("delete"),
+    (s) => {
+      state = s
+    },
+    send("delete"),
+    "undo-delete",
+  )
+  t.after(() => {
+    journal.close()
+    sql.close()
+  })
+  await journal.start()
+  const row = workout()
+  const changed = { ...row, sets: 2 }
+  await journal.save([{ entry: row }])
+  await journal.save([{ entry: changed, expectedWorkout: row }])
+  await assert.rejects(journal.save([{ entry: row, remove: true, expectedWorkout: row }]), /已变更/)
+  await journal.save([{ entry: changed, remove: true, expectedWorkout: changed }])
+  await journal.save([{ entry: row, expectedWorkout: null }])
+  await assert.rejects(journal.save([{ entry: changed, expectedWorkout: null }]), /已变更/)
+  await journal.sync()
+  assert.deepEqual(state.entries, [row])
+})
+
+test("offline best corrections sync independently, reject stale saves and restore without changing training", async (t) => {
+  const { makeBestRevision, personalBests } = await import("../lib/bests")
+  const { send, sql } = memory()
+  const owner = await account("best")
+  let online = false
+  const device = (name: string) => {
+    let state = initialState
+    const journal = new Journal(
+      owner,
+      (s) => {
+        state = s
+      },
+      async (url, init) => {
+        if (!online) throw new Error("offline")
+        return send("best")(url, init)
+      },
+      name,
+    )
+    t.after(() => journal.close())
+    return { journal, items: () => state.entries }
+  }
+  const a = device("best-phone"),
+    b = device("best-desktop")
+  const row = workout()
+  const date = "2026-02-15"
+  const revision = await makeBestRevision({ name: row.name, date, kg: 75, reps: null }, Date.now(), date)
+  await a.journal.start()
+  await a.journal.save([{ entry: row }, { entry: revision, expectedBest: null }])
+  await a.journal.sync()
+  assert.equal(personalBests(a.items(), date)[0].peak.kg, 75)
+  online = true
+  await a.journal.sync()
+  await b.journal.start()
+  assert.equal(personalBests(b.items(), date)[0].peak.kg, 75)
+  const edit = { ...revision, kg: 77.5, created: revision.created + 1 }
+  await b.journal.save([{ entry: edit, expectedBest: revision }])
+  await b.journal.sync()
+  await a.journal.sync()
+  await assert.rejects(a.journal.save([{ entry: revision, expectedBest: null }]), /已变更/)
+  await assert.rejects(a.journal.save([{ entry: revision, remove: true, expectedBest: revision }]), /已变更/)
+  await a.journal.save([{ entry: edit, remove: true, expectedBest: edit }])
+  await a.journal.sync()
+  await b.journal.sync()
+  assert.deepEqual(b.items(), [row])
+  assert.equal(personalBests(b.items(), date)[0].peak.kg, 80)
+  sql.close()
+})

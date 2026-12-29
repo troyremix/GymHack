@@ -41,6 +41,7 @@ import { dayForDate } from "../lib/plan"
 import { useJournal } from "./useJournal"
 import { Panel, AppContext, useApp, type Tab, type Toast, type Sheet, type Ctx } from "./shared"
 import { Today, WorkoutPanel, QuickWorkoutPanel } from "./Training"
+import { BestEditor } from "./PersonalBests"
 import { PlanPage, PlanImport } from "./Plan"
 import { FoodPage, FoodPanel, DueBell } from "./Nutrition"
 import { PreferencesPanel } from "./Goals"
@@ -298,6 +299,8 @@ function SheetView({ sheet }: { sheet: Sheet }) {
       return <CalendarPanel />
     case "sync":
       return <SyncPanel />
+    case "best":
+      return <BestEditor record={sheet.record} />
     case "quickWorkout":
       return <QuickWorkoutPanel />
     case "workout":
@@ -425,10 +428,13 @@ export default function GymHack({ account }: { account: string }) {
       const inverse = undo
         ? patches.map((p) => {
             const before = entries.find((e) => e.id === p.entry.id)
-            const expectedWorkout = !p.remove && p.entry.kind === "workout" ? p.entry : undefined
-            return before
-              ? { entry: before, expectedWorkout }
-              : { entry: p.entry, remove: true, expectedWorkout }
+            const guard =
+              p.entry.kind === "workout"
+                ? { expectedWorkout: p.remove ? null : p.entry }
+                : p.entry.kind === "personalBest"
+                  ? { expectedBest: p.remove ? null : p.entry }
+                  : {}
+            return before ? { entry: before, ...guard } : { entry: p.entry, remove: true, ...guard }
           })
         : []
       const workouts = patches.filter((p) => p.entry.kind === "workout" && !p.remove)
@@ -440,7 +446,11 @@ export default function GymHack({ account }: { account: string }) {
         row.date === today &&
         row.sets === 1 &&
         !entries.some((w) => w.id === row.id)
+      const removedTimer =
+        rest.timer &&
+        patches.some((p) => p.remove && p.entry.kind === "workout" && p.entry.id === rest.timer?.id)
       await journal.save(patches)
+      if (removedTimer) rest.write(null)
       if (timed) {
         const selected = byKind(
           patches.map((p) => p.entry),
@@ -458,7 +468,8 @@ export default function GymHack({ account }: { account: string }) {
         setBusy(true)
         try {
           await journal.save(inverse)
-          if (timed) rest.write(rest.timer)
+          // Keep the absolute deadline, including time spent deciding whether to undo.
+          if (timed || (removedTimer && rest.timer?.date === dayKey())) rest.write(rest.timer)
           setTrainingUndo(null)
           setToast({ text: "已撤销" })
           return true
@@ -499,7 +510,11 @@ export default function GymHack({ account }: { account: string }) {
     }
   }
   const remove = async (entry: Entry, message = "已删除记录") =>
-    save([{ entry, remove: true }], message, entry.kind !== "photo")
+    save(
+      [{ entry, remove: true, expectedWorkout: entry.kind === "workout" ? entry : undefined }],
+      message,
+      entry.kind !== "photo",
+    )
   const ctx: Ctx = {
     ...journal,
     account,

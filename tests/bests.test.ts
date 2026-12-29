@@ -1,9 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { personalBests, matchesBest } from "../lib/bests"
+import { makeBestRevision, personalBests, matchesBest, revisionsByKey } from "../lib/bests"
 import { base, defaultPrefs, entrySchema, makeWorkout, type Benchmark, type Of } from "../lib/model"
 import { exerciseKey, similar } from "../lib/exercises"
-import { interpret } from "../lib/training-input"
+import { inputEntries, interpret } from "../lib/training-input"
 import { records, strength, volume } from "../lib/training"
 import { groupSets } from "../lib/workout-text"
 import { weekly } from "../lib/weekly"
@@ -77,6 +77,138 @@ test("best is recomputed after a correction or removal, with prior import as the
   assert.equal(personalBests([under, seed], now)[0].peak.source, "Dot")
   assert.equal(weekly([under, seed, before], defaultPrefs, now).prs.length, 0)
   assert.deepEqual(weekly([seed, newer], defaultPrefs, now).prs, ["卧推 · 重量新高"])
+})
+const editTime = new Date(now + "T13:30:00").getTime()
+const adjust = (name: string, kg: number, reps: number | null = null, date = prior, at = editTime) =>
+  makeBestRevision({ name, kg, reps, date }, at)
+const lifted = (kg: number, offset: number, date = now, reps: number | null = null, name = "卧推") => ({
+  ...w(name, kg, reps, date),
+  created: editTime + offset,
+})
+
+test("manual record IDs are stable across aliases and devices, valid for long names and distinct from workouts", async () => {
+  const entry = await adjust("杠铃卧推", 80, 7)
+  const corrected = await adjust("平板卧推", 82.5, null, old, editTime + 1)
+  assert.equal(entry.id, corrected.id)
+  assert.notEqual(entry.id, (await adjust("上斜卧推", 80)).id)
+  assert.match((await adjust("健".repeat(80), 10)).id, /^pr:[0-9a-f]{64}$/)
+  assert.equal(entry.adjustedOn, now)
+  assert.equal(entrySchema.safeParse(entry).success, true)
+  for (const invalid of [
+    { kg: 0 },
+    { kg: 2001 },
+    { reps: 0 },
+    { reps: 4.5 },
+    { reps: 86401 },
+    { name: " " },
+    { date: "2026-02-07" },
+    { adjustedOn: "2026-02-30" },
+    { id: "benchmarks" },
+    { sets: 1 },
+  ]) {
+    assert.equal(entrySchema.safeParse({ ...entry, ...invalid }).success, false)
+  }
+  assert.equal(revisionsByKey([entry], prior).size, 0)
+  assert.equal(revisionsByKey([corrected, entry], now).get(exerciseKey("卧推")), corrected)
+  assert.equal(personalBests([entry, corrected], now)[0].revision, corrected)
+  assert.deepEqual(personalBests([entry], prior), [])
+  const [manual] = personalBests([entry], now)
+  assert.deepEqual(manual.peak, { date: prior, kg: 80, reps: 7, sets: null, source: "手动修正" })
+  assert.deepEqual([manual.estimate, manual.days], [0, []])
+  assert.deepEqual(weekly([entry], defaultPrefs, now), weekly([], defaultPrefs, now))
+})
+
+test("a lower correction replaces only the peak and lets subsequent work set a new record", async () => {
+  const seed = reference({ name: "卧推", date: old, kg: 92.5 })
+  const manual = await adjust("平板卧推", 80, 6, old)
+  const before = lifted(90, -1, now, 5)
+  const history = [seed, before, lifted(75, 1)]
+  const [original] = personalBests(history, now)
+  const [corrected] = personalBests([manual, ...history], now)
+  assert.equal(corrected.peak.kg, 80)
+  assert.equal(corrected.baseline, seed.items[0])
+  assert.deepEqual(corrected.days, original.days)
+  assert.equal(corrected.estimate, 105)
+  const newBest = lifted(85, 2)
+  const [surpassed] = personalBests([...history, newBest, manual], now)
+  assert.equal(surpassed.peak.kg, 85)
+  assert.equal(surpassed.peak.source, "GymHack")
+  assert.equal(surpassed.revision, manual)
+  assert.deepEqual(surpassed.days, original.days)
+  assert.equal(personalBests([...history, newBest, manual, lifted(95, 3)], now)[0].peak.kg, 95)
+  const editedAgain = await adjust("卧推", 77, null, prior, editTime + 3)
+  assert.equal(personalBests([...history, newBest, editedAgain], now)[0].peak.kg, 77)
+  assert.equal(personalBests([...history, manual, { ...newBest, kg: 72 }], now)[0].peak.kg, 80)
+  assert.equal(personalBests([...history, newBest], now)[0].peak.kg, 92.5)
+})
+
+test("editing an older workout keeps its creation time and restoring automatic scoring uses the edited data", async () => {
+  const row = lifted(90, -1000, now, 5)
+  const manual = await adjust("卧推", 80)
+  const input = interpret("上一组改成95公斤七次", now, [row], now, editTime + 1000)
+  const [edited] = inputEntries(input, editTime + 1000)
+  assert.deepEqual([edited.id, edited.created, edited.kg], [row.id, row.created, 95])
+  const [corrected] = personalBests([manual, edited], now)
+  assert.equal(corrected.peak.kg, 80)
+  assert.equal(corrected.days[0].kg, 95)
+  const [automatic] = personalBests([edited], now)
+  assert.equal(automatic.peak.kg, 95)
+  assert.equal(automatic.revision, undefined)
+})
+
+test("training and weekly weight badges use the same correction window as personal records", async () => {
+  const manual = await adjust("卧推", 80)
+  const seed = reference({ name: "卧推", date: old, kg: 90 })
+  const ignored = [
+    lifted(99, -1), // saved earlier today
+    lifted(99, 0), // no evidence it was saved later
+    lifted(105, 1, prior), // backfilled
+    { ...lifted(110, 2), warmup: true },
+    { ...lifted(120, 3), unit: "秒" as const },
+    lifted(75, 4),
+  ]
+  const entries = [seed, manual, ...ignored]
+  assert.equal(personalBests(entries, now)[0].peak.kg, 80)
+  assert.deepEqual(records(ignored, [], seed.items[0], manual).reasons, [])
+  assert.deepEqual(weekly(entries, defaultPrefs, now).prs, [])
+  const win = lifted(85, 5)
+  const stats = records([...ignored, win], [], seed.items[0], manual)
+  assert.equal(stats.kg, 105)
+  assert.deepEqual(stats.reasons, ["重量新高"])
+  const report = weekly([...entries, win], defaultPrefs, now)
+  assert.deepEqual(report.prs, ["卧推 · 重量新高"])
+  const raw = weekly([seed, ...ignored, win], defaultPrefs, now)
+  assert.deepEqual(
+    [report.trainingDays, report.sets, report.volume],
+    [raw.trainingDays, raw.sets, raw.volume],
+  )
+  const next = "2026-02-09"
+  const under = lifted(84, 6, next)
+  assert.deepEqual(records([under], [win], seed.items[0], manual).reasons, [])
+  assert.deepEqual(weekly([...entries, win, under], defaultPrefs, next).prs, [])
+  assert.deepEqual(weekly([...entries, under], defaultPrefs, next).prs, ["卧推 · 重量新高"])
+})
+
+test("manual ties, per-hand labels and lower assistance respect the original scoring rules", async () => {
+  const seed = reference(
+    { name: "哑铃肩推", kg: 18, date: old, perHand: true },
+    { name: "辅助引体", kg: 20, date: old, assisted: true },
+  )
+  const press = await adjust("哑铃推肩", 17.5, 8, now)
+  const same = lifted(17.5, 1, now, 8, "哑铃肩推")
+  const stronger = { ...same, reps: 9 }
+  const [row] = personalBests([press, seed, same], now)
+  assert.equal(row.perHand, true)
+  assert.equal(row.peak.source, "手动修正")
+  assert.equal(personalBests([seed, press, stronger], now)[0].peak.reps, 9)
+  const assist = await adjust("助力引体", 32)
+  const worse = lifted(34, 1, now, 6, "辅助引体")
+  const better = lifted(27, 2, now, 4, "器械辅助引体向上")
+  assert.equal(personalBests([assist, seed, worse], now)[0].peak.kg, 32)
+  const best = personalBests([assist, seed, worse, better], now)[0]
+  assert.deepEqual([best.peak.kg, best.estimate, best.assisted], [27, 0, true])
+  assert.deepEqual(records([better], [], seed.items[1], assist).reasons, ["辅助更少"])
+  assert.deepEqual(weekly([assist, seed, worse, better], defaultPrefs, now).prs, ["辅助引体 · 辅助更少"])
 })
 test("assisted pull ups score by lower assistance and never add tonnage or 1RM", () => {
   const seed = reference({ name: "辅助引体", kg: 36, date: old, assisted: true })

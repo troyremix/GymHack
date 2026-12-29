@@ -1129,7 +1129,7 @@ test("personal records open in one tap, reconcile prior weights, filter and rest
   await rows.nth(2).click()
   await expect(details).toContainText("原表只记录了重量和日期")
   await expect(details).not.toContainText("1RM")
-  await expect(details.locator("svg")).toHaveCount(0)
+  await expect(details.locator(".best-chart svg")).toHaveCount(0)
   const search = page.getByLabel("搜索动作", { exact: true })
   await search.fill("宽握")
   await expect(rows).toHaveCount(1)
@@ -1569,4 +1569,196 @@ test("recent foods rescale all fields and only an explicit label changes the nex
   await log()
   await text.fill("150克熟鸡胸肉")
   await expect(total).toContainText("220 千卡")
+})
+
+test("manual best leaves workouts intact, yields to a later set and restores automatic history", async ({
+  page,
+}, info) => {
+  await recordQuick(page, "卧推 90×6")
+  const header = button(page, "个人纪录")
+  const row = page.locator(".best-row")
+  const editor = button(page, "编辑个人纪录")
+  const save = button(dialog(page), "保存纪录")
+  const weight = dialog(page).getByLabel("重量", { exact: true })
+  await header.click()
+  await expect(row).toContainText("90 kg × 6")
+  await row.click()
+  await editor.click()
+  await expect(save).toBeDisabled()
+  await weight.fill("0")
+  await save.click()
+  await expect(dialog(page).getByRole("alert")).toContainText("大于 0")
+  await weight.fill("80")
+  await dialog(page).getByLabel("次数", { exact: true }).fill("8")
+  await save.click()
+  await expect(row).toContainText("80 kg × 8")
+  await expect(page.locator(".best-details")).toContainText("手动修正")
+  await expect(page.locator(".volume-tag")).toHaveText("540 kg")
+  await button(page, "收起提示").click()
+  await frame(page, info, "manual-best")
+  await editor.click()
+  await expect(dialog(page)).toContainText("历史最佳 90 kg")
+  await frame(page, info, "best-editor")
+  await button(dialog(page), "关闭").click()
+  await header.click()
+  await recordQuick(page, "卧推 85×5")
+  await expect(page.locator(".workout-row")).toContainText("新高")
+  await expect(page.locator(".volume-tag")).toHaveText("965 kg")
+  await header.click()
+  await expect(row).toContainText("85 kg × 5")
+  await row.click()
+  await editor.click()
+  await button(dialog(page), "恢复自动计算").click()
+  await expect(row).toContainText("90 kg × 6")
+  await button(page, "撤销").click()
+  await expect(row).toContainText("85 kg × 5")
+  await expect(page.locator(".volume-tag")).toHaveText("965 kg")
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+})
+
+test("quick delete by swipe and long press respects group size, undo and rest deadline", async ({
+  page,
+}, info) => {
+  await recordQuick(page, "卧推 60×3×8")
+  await button(page, "收起提示").click()
+  const group = page.locator(".workout-row")
+  await group.click()
+  const entry = page.locator(".workout-entry").first()
+  const line = entry.locator(".line-button")
+  const shown = () => expect(entry).toHaveAttribute("data-open", "true")
+  const hidden = () => expect(entry).toHaveAttribute("data-open", "false")
+  const gesture = async (dx, dy = 0) => {
+    await entry.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }))
+    const box = await entry.boundingBox()
+    const x = box.x + (dx < 0 ? 0.8 : 0.15) * box.width,
+      y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    if (dx || dy) await page.mouse.move(x + dx, y + dy, { steps: 6 })
+    else await shown()
+    await page.mouse.up()
+  }
+  await gesture(-12, 50)
+  await hidden()
+  await expect(dialog(page)).toHaveCount(0)
+  await gesture(-110)
+  await shown()
+  await frame(page, info, "quick-delete")
+  await gesture(80)
+  await hidden()
+  await gesture(0)
+  await button(entry, "删 1 组").click()
+  await expect(group).toContainText("2 组")
+  await expect(page.locator(".volume-tag")).toHaveText("960 kg")
+  await button(page, "撤销").click()
+  await expect(group).toContainText("3 组")
+  await gesture(-110)
+  await button(entry, "删整条").click()
+  await expect(button(entry, "确认删除 3 组")).toBeVisible()
+  await page.locator(".set-stats").click()
+  await hidden()
+  await expect(group).toContainText("3 组")
+  await gesture(0)
+  await button(entry, "删整条").click()
+  await button(entry, "确认删除 3 组").click()
+  await expect(group).toHaveCount(0)
+  await button(page, "撤销").click()
+  await expect(group).toContainText("3 组")
+  await recordQuick(page, "卧推 65×6")
+  if ((await group.getAttribute("aria-expanded")) === "false") await group.click()
+  await expect(line).toContainText("65 kg")
+  await line.click()
+  await expect(dialog(page)).toHaveAccessibleName("编辑训练")
+  await button(dialog(page), "关闭").click()
+  const deadline = () =>
+    page.evaluate(() => {
+      const key = Object.keys(sessionStorage).find((k) => k.startsWith("gymhack-rest-"))
+      return key ? JSON.parse(sessionStorage.getItem(key)).end : null
+    })
+  const original = await deadline()
+  expect(original).toBeGreaterThan(0)
+  await gesture(-110)
+  await frame(page, info, "delete-one")
+  await button(entry, "删除").click()
+  await expect(group).toContainText("3 组")
+  await expect.poll(deadline).toBeNull()
+  await button(page, "撤销").click()
+  await expect(group).toContainText("4 组")
+  await expect.poll(deadline).toBe(original)
+  await expect(page.locator(".rest-strip")).toBeVisible()
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+})
+
+test("health shortcut runs from the tab and waits for a new receipt", async ({ page }, info) => {
+  await openTab(page, "健康")
+  await button(page, "连接 Apple 健康").click()
+  const paired = page.waitForResponse(
+    (r) => r.url().endsWith("/api/shortcut") && r.request().method() === "POST",
+  )
+  await button(dialog(page), "生成配对密钥").click()
+  const { key } = await (await paired).json()
+  await expect(button(dialog(page), "复制配对密钥").first()).toBeVisible()
+  await button(dialog(page), "关闭").click()
+  const run = page.locator(".health-sync-run")
+  const status = page.locator(".health-sync-status")
+  const submit = (kg) =>
+    page.evaluate(
+      async ({ key, kg }) => {
+        const date = new Date(Date.now() - 86400000).toLocaleDateString("sv-SE")
+        const res = await fetch("/api/shortcut/submit", {
+          method: "POST",
+          headers: { "X-GymHack-Key": key, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bodyMass: kg + "|kg|" + date + (kg === 75 ? " 01:00 +0800" : " 02:00 +0800"),
+            rhr: "55|次/分钟|" + date + " 01:00 +0800",
+            vo2: "41|mL/kg/min|" + date + " 01:00 +0800",
+          }),
+        })
+        return res.status
+      },
+      { key, kg },
+    )
+  const resume = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await expect(run).toHaveAttribute(
+    "href",
+    "shortcuts://run-shortcut?name=" + encodeURIComponent("GymHack 健康同步"),
+  )
+  await expect(run).toHaveText("立即同步")
+  expect(await submit(75)).toBe(200)
+  await resume()
+  await expect(status).toContainText("上次同步")
+  await expect(page.locator(".metric-select")).toContainText("75")
+  await frame(page, info, "health-run")
+  if (info.project.name === "desktop") {
+    await run.click()
+    await expect(dialog(page)).toContainText("iPhone")
+    return
+  }
+  // Stop at the OS boundary. Let the production Worker process test submissions.
+  await page.evaluate(() =>
+    document.addEventListener("click", (e) => {
+      if (e.target.closest(".health-sync-run")) e.preventDefault()
+    }),
+  )
+  await run.click()
+  await expect(status).toHaveAttribute("data-phase", "waiting")
+  const oldReceipt = page.waitForResponse((r) => r.url().endsWith("/api/shortcut"))
+  await resume()
+  await oldReceipt
+  await expect(run).toHaveAttribute("aria-disabled", "true")
+  await expect(status).toContainText("等待")
+  expect(await submit(76)).toBe(200)
+  await resume()
+  await expect(status).toHaveAttribute("data-phase", "updated")
+  await expect(run).toHaveText("立即同步")
+  await frame(page, info, "health-receipt")
+  await run.click()
+  expect(await submit(76)).toBe(200)
+  await resume()
+  await expect(status).toHaveAttribute("data-phase", "unchanged")
+  await run.click()
+  await page.clock.setFixedTime(new Date(Date.now() + 20000))
+  await resume()
+  await expect(status).toHaveAttribute("data-phase", "timeout")
+  await expect(run).toHaveText("立即同步")
 })

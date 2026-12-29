@@ -1,0 +1,73 @@
+.workout-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.workout-entry + .workout-entry {
+  border-top: 1px solid var(--line);
+}
+.workout-entry button {
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  outline-offset: -3px;
+}
+.workout-entry .line-button {
+  grid-area: 1 / 1 / 2 / -1;
+  gap: 12px;
+}
+.workout-entry .line-button:active:not(:disabled) {
+  transform: none;
+  background: var(--soft);
+}
+.workout-entry[data-open="true"] .line-button {
+  grid-column-end: 2;
+}
+.workout-entry[data-open="true"] .line-button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workout-entry[data-open="true"] .line-button svg {
+  display: none;
+}
+.workout-actions {
+  grid-area: 1 / 2;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  gap: 4px;
+  background: var(--paper);
+  visibility: hidden;
+  transform: translateX(100%);
+  transition:
+    transform 0.18s ease-out,
+    visibility 0.18s;
+}
+.workout-entry[data-open="true"] .workout-actions {
+  visibility: visible;
+  transform: translateX(0);
+}
+.workout-actions button {
+  min-height: 44px;
+  min-width: calc(3em + 24px);
+  padding-inline: 12px;
+  font-size: 0.875rem;
+  font-weight: 650;
+  border-radius: 11px;
+}
+.workout-actions .remove-set {
+  background: #fae8dd;
+  color: #983717;
+}
+@container (max-width: 300px) {
+  .workout-actions button {
+    min-width: calc(3em + 16px);
+    padding-inline: 8px;
+  }
+  .workout-entry[data-open="true"] .line-button small {
+    display: none;
+  }
+}

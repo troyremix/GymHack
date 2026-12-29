@@ -1,9 +1,9 @@
 "use client"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ChevronDown, Search, X } from "lucide-react"
-import { matchesBest, personalBests, type PersonalBest } from "../lib/bests"
-import { fullDate, pretty, rangeDays } from "../lib/date"
-import { useApp } from "./shared"
+import { ChevronDown, Search, SquarePen, Undo2, X } from "lucide-react"
+import { makeBestRevision, matchesBest, personalBests, type PersonalBest } from "../lib/bests"
+import { fullDate, pretty, rangeDays, validDay } from "../lib/date"
+import { DateField, Numeric, Panel, Submit, useApp } from "./shared"
 
 function WeightCurve({ record }: { record: PersonalBest }) {
   const { days, peak, assisted } = record
@@ -40,7 +40,7 @@ function WeightCurve({ record }: { record: PersonalBest }) {
         <path d="M6 7H294 M6 36H294 M6 65H294" stroke="#d6ddd0" strokeDasharray="3 4" />
         <polyline points={path} fill="none" stroke="var(--pine)" strokeWidth="2" strokeLinejoin="round" />
         {points.map((d, i) => {
-          const best = d.date === peak.date
+          const best = peak.source !== "手动修正" && d.date === peak.date && d.kg === peak.kg
           if (days.length > 45 && !best && i !== 0 && i !== days.length - 1) return null
           return (
             <circle
@@ -67,24 +67,123 @@ function WeightCurve({ record }: { record: PersonalBest }) {
   )
 }
 
+export function BestEditor({ record }: { record: PersonalBest }) {
+  const { entries, today, close, save, setError, busy } = useApp()
+  const { name, peak, revision, key, assisted, perHand } = record
+  const [weight, setWeight] = useState(String(peak.kg))
+  const [count, setCount] = useState(peak.reps?.toString() || "")
+  const [date, setDate] = useState(peak.date)
+  const kg = Number(weight)
+  const reps = count ? Number(count) : null
+  const unchanged = kg === peak.kg && reps === peak.reps && date === peak.date
+  const automatic = useMemo(
+    () =>
+      revision &&
+      personalBests(
+        entries.filter((e) => e.id !== revision.id),
+        today,
+      ).find((r) => r.key === key)?.peak,
+    [entries, revision, today, key],
+  )
+
+  async function submit() {
+    if (!(kg > 0 && kg <= 2000)) return setError("请填写大于 0 且不超过 2000 kg 的重量")
+    if (reps !== null && (!Number.isInteger(reps) || reps < 1 || reps > 86400))
+      return setError("次数请填 1 到 86400 的整数，也可以留空")
+    if (!validDay(date) || date > today) return setError("请选择今天或更早的达成日期")
+    const current = personalBests(entries, today).find((r) => r.key === key)?.peak
+    if (!current || current.date !== peak.date || current.kg !== peak.kg || current.reps !== peak.reps)
+      return setError("个人纪录已变更，请重新打开核对")
+    try {
+      const entry = await makeBestRevision({ name, kg, reps, date })
+      if (await save([{ entry, expectedBest: revision ?? null }], "已修正个人纪录", true)) close()
+    } catch {
+      setError("无法保存个人纪录，请检查输入后重试")
+    }
+  }
+
+  async function restore() {
+    if (
+      revision &&
+      (await save([{ entry: revision, remove: true, expectedBest: revision }], "已恢复自动计算", true))
+    )
+      close()
+  }
+
+  return (
+    <Panel
+      title="编辑个人纪录"
+      subtitle={<p className="best-edit-name">{name}</p>}
+      footer={
+        <Submit onClick={submit} disabled={unchanged}>
+          保存纪录
+        </Submit>
+      }
+    >
+      <div className="stack">
+        <div className="fields pair">
+          <Numeric
+            label={assisted ? "辅助重量" : perHand ? "单只重量" : "重量"}
+            value={weight}
+            set={setWeight}
+            max={2000}
+            suffix="kg"
+          />
+          <Numeric label="次数" value={count} set={setCount} integer placeholder="可留空" suffix="次" />
+        </div>
+        <DateField value={date} onChange={setDate} max={today} label="达成日期" />
+        <p className="subtle">
+          {assisted ? "辅助重量更低" : "重量更高"}或同重量次数更多时，纪录会自动刷新。
+          原始训练和历史曲线保持不变。
+        </p>
+        {revision && (
+          <div className="best-restore">
+            <span>{automatic ? "历史最佳 " + pretty(automatic.kg, 2) + " kg" : "暂无历史成绩"}</span>
+            <button type="button" className="text-btn" onClick={restore} disabled={busy}>
+              <Undo2 size={16} />
+              恢复自动计算
+            </button>
+          </div>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
 function BestDetails({ record }: { record: PersonalBest }) {
+  const { open } = useApp()
   const { peak, baseline, assisted, estimate } = record
   return (
     <div className="best-details">
-      <p>
-        {fullDate(peak.date)} · {peak.source}
-      </p>
-      {peak.source === "GymHack" ? (
+      <div className="best-source">
+        <p>
+          {fullDate(peak.date)} · {peak.source}
+        </p>
+        <button
+          type="button"
+          className="text-btn"
+          aria-label="编辑个人纪录"
+          onClick={() => open({ kind: "best", record })}
+        >
+          <SquarePen size={15} />
+          编辑
+        </button>
+      </div>
+      {peak.source === "Dot" ? (
+        <p>原表只记录了重量和日期</p>
+      ) : (
         <p>
           <strong>
-            {assisted ? "最少辅助" : "最佳组"} {pretty(peak.kg, 2)} kg{peak.reps && " × " + peak.reps + " 次"}
+            {assisted ? "最少辅助" : peak.source === "手动修正" ? "纪录重量" : "最佳组"} {pretty(peak.kg, 2)}{" "}
+            kg{peak.reps && " × " + peak.reps + " 次"}
           </strong>
           {peak.sets && peak.sets > 1 ? " · 共 " + peak.sets + " 组" : ""}
         </p>
-      ) : (
-        <p>原表只记录了重量和日期</p>
       )}
-      {estimate >= peak.kg && (
+      {record.revision && peak.source !== "手动修正" && (
+        <p>已超过手动纪录 · {pretty(record.revision.kg, 2)} kg</p>
+      )}
+      {estimate > 0 && (
         <p>
           历史最高预估 1RM <strong>{pretty(estimate)} kg</strong>
         </p>
@@ -255,7 +354,7 @@ export function PersonalBests() {
                       </div>
                     )
                   })}
-                  <p className="best-foot">按最近训练排序 · 仅统计负重正式组和历史纪录</p>
+                  <p className="best-foot">按最近训练排序 · 点动作可查看或编辑纪录</p>
                 </>
               ) : (
                 <p className="best-message">没有匹配的动作，试试更短的名称。</p>

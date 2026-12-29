@@ -1,6 +1,6 @@
 {
   "name": "gymhack-web",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
@@ -16,8 +16,8 @@
     "check": "npm run typecheck && npm test && npm run build && npm run test:worker",
     "test:worker": "node --import ./scripts/sites-env.mjs --test tests/worker.test.mjs",
     "test:ui": "playwright test -c tests/ui.config.mjs",
-    "format": "prettier --write app lib worker db tests scripts/icons.mjs scripts/vite vite.config.ts drizzle.config.ts package.json tsconfig.json README.md",
-    "format:check": "prettier --check app lib worker db tests scripts/icons.mjs scripts/vite vite.config.ts drizzle.config.ts package.json tsconfig.json README.md"
+    "format": "prettier --write app lib worker db tests scripts/icons.mjs scripts/vite vite.config.ts drizzle.config.ts package.json tsconfig.json README.md DEVELOPMENT.md",
+    "format:check": "prettier --check app lib worker db tests scripts/icons.mjs scripts/vite vite.config.ts drizzle.config.ts package.json tsconfig.json README.md DEVELOPMENT.md"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.2.6",

@@ -8,6 +8,7 @@ import "./goals.css"
 import "./shortcut.css"
 import "./focus.css"
 import "./bests.css"
+import "./workout-rows.css"
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
