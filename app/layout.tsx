@@ -4,6 +4,7 @@ import "@fontsource-variable/dm-sans"
 import "./styles.css"
 import "./forms.css"
 import "./ui.css"
+import "./goals.css"
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

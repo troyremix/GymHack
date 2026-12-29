@@ -30,7 +30,7 @@ export type Sheet =
     }
   | { kind: "planImport" }
   | { kind: "food"; meal?: Food["meal"]; initial?: FoodItem; entry?: Food; protein?: boolean }
-  | { kind: "prefs"; reminders?: boolean }
+  | { kind: "prefs"; reminders?: boolean; calculate?: boolean }
   | { kind: "photo"; file?: File }
   | { kind: "photoView"; photo: Photo }
   | { kind: "albumCompare"; first?: Photo }

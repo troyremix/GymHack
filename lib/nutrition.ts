@@ -1,8 +1,9 @@
 import { foodTable } from "./food-table"
 import { numbers } from "./numerals"
 import { pretty, round } from "./date"
-import type { FoodItem, Preferences } from "./model"
-export const foods = foodTable.map(([id, names, grams, unit, kcal, protein, fiber]) => ({
+import { totals, type Food, type FoodItem } from "./model"
+import type { Goals } from "./targets"
+export const foods = foodTable.map(([id, names, grams, unit, kcal, protein, fiber, carbs, fat]) => ({
   id,
   names: names.split("|"),
   name: names.split("|")[0],
@@ -11,6 +12,8 @@ export const foods = foodTable.map(([id, names, grams, unit, kcal, protein, fibe
   kcal,
   protein,
   fiber,
+  carbs,
+  fat,
 }))
 export type CatalogFood = (typeof foods)[number]
 export type Serving = { food: CatalogFood; g: number; unitLabel: string; guessed: boolean }
@@ -85,6 +88,8 @@ export function calculate(item: Serving): FoodItem {
     kcal: round((g * food.kcal) / 100),
     protein: round((g * food.protein) / 100),
     fiber: round((g * food.fiber) / 100),
+    carbs: round((g * food.carbs) / 100),
+    fat: round((g * food.fat) / 100),
   }
 }
 export function lookupFood(query: string) {
@@ -145,15 +150,23 @@ export function parseFood(s: string) {
   }
   return { items, unknown }
 }
-export function nutritionNotes(day: Pick<FoodItem, "protein" | "fiber" | "kcal">, prefs: Preferences) {
+export function mealPreview(foods: Food[], date: string, items: FoodItem[], editing?: string) {
+  return totals([...foods.filter((e) => e.date === date && e.id !== editing), ...items])
+}
+export function nutritionNotes(day: Pick<FoodItem, "protein" | "fiber" | "kcal">, prefs: Goals) {
   const diff = (k: "kcal" | "protein" | "fiber") => round(prefs[k] - day[k])
   const messages: string[] = []
   if (diff("kcal") < 0)
     messages.push("已记录热量比目标多 " + pretty(-diff("kcal"), 0) + " 千卡，留意份量和烹调用油。")
   if (diff("protein") > 0)
-    messages.push("距蛋白质目标还有 " + pretty(diff("protein")) + " g，可考虑鸡蛋、豆腐或无糖酸奶。")
+    messages.push(
+      "距蛋白质目标还有 " +
+        pretty(diff("protein")) +
+        " g，" +
+        (diff("kcal") > 0 ? "可考虑鸡蛋、豆腐或无糖酸奶。" : "下次可用瘦肉或豆腐替换部分高脂食物。"),
+    )
   if (diff("fiber") > 0)
-    messages.push("膳食纤维还差 " + pretty(diff("fiber")) + " g，下一餐可以加蔬菜、豆类或全谷物。")
+    messages.push("膳食纤维还差 " + pretty(diff("fiber")) + " g，下一餐可用豆类或全谷物替换部分精制主食。")
   if (!messages.length) messages.push("蛋白质和膳食纤维都已达到你设定的目标。")
   return messages
 }

@@ -1,0 +1,262 @@
+.profile-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.profile-form .field > span small {
+  color: var(--muted);
+  font-weight: 400;
+  padding-left: 5px;
+}
+.sex-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 620;
+  font-size: 0.91rem;
+}
+.sex-row .segmented {
+  width: min(62%, 245px);
+}
+.profile-form .segmented button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+}
+.profile-measures {
+  grid-template-columns: 0.86fr 1fr 1.06fr;
+}
+.profile-measures .field:first-child {
+  grid-column: auto;
+}
+.profile-form .recent-weight {
+  min-height: 36px;
+  margin-top: -7px;
+  gap: 6px;
+  justify-content: flex-start;
+  color: #466b16;
+  font-size: 0.875rem;
+}
+.estimate-card {
+  background: #1a1e17;
+  color: #fff;
+  border-radius: 18px;
+  padding: 16px 18px 13px;
+  font-variant-numeric: tabular-nums;
+}
+.estimated-energy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  gap: 8px;
+}
+.estimated-energy > div > div {
+  display: flex;
+  align-items: baseline;
+  line-height: 1;
+  font-size: 0.88rem;
+  gap: 6px;
+  padding-top: 4px;
+}
+.estimated-energy b {
+  color: var(--lime);
+  font-size: 2.25rem;
+  letter-spacing: -0.04em;
+  font-weight: 750;
+}
+.estimated-energy button {
+  border-radius: 22px;
+  min-height: 40px;
+  padding: 7px 13px;
+  border: 1px solid #62665d;
+  font-size: 0.875rem;
+}
+.estimated-energy > div > span,
+.estimated-macros span {
+  display: block;
+  font-size: 0.875rem;
+  color: #d9dfd5;
+}
+.estimated-macros {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1.4;
+  border-top: 1px solid #ffffff30;
+  padding-top: 12px;
+}
+.estimated-macros strong {
+  display: block;
+  font-size: 1.13rem;
+  margin-top: 3px;
+}
+.estimated-macros small {
+  font-weight: 450;
+}
+.estimate-card p {
+  margin-top: 9px;
+  color: #ccd2c6;
+  font-size: 0.82rem;
+}
+.profile-info {
+  font-size: 0.85rem;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.profile-info summary {
+  color: var(--ink);
+  min-height: 44px;
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-weight: 610;
+  font-size: 0.9rem;
+}
+.profile-info summary::-webkit-details-marker {
+  display: none;
+}
+.profile-info details[open] svg {
+  transform: rotate(180deg);
+}
+.profile-info details p + p {
+  margin-top: 8px;
+}
+.clear-profile {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+.clear-profile > p {
+  margin-bottom: 6px;
+}
+.goal-invite {
+  color: #43651a;
+  font-weight: 630;
+}
+.nutrition-visual.detailed {
+  padding-block: 15px 19px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.nutrition-visual.detailed .energy-meter {
+  max-width: 149px;
+}
+.energy-left > span {
+  display: inline-block;
+  border-radius: 7px;
+  background: #ecf6da;
+  color: #3d5815;
+  font-size: 0.85rem;
+  font-weight: 640;
+  line-height: 1.4;
+  padding: 4px 8px;
+}
+.energy-left p {
+  margin-top: 12px;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+.energy-left > div {
+  font-size: 0.91rem;
+}
+.energy-left strong {
+  font-size: clamp(1.75rem, 6vw, 2.1rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+  line-height: 1.22;
+}
+.daily-macros {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px clamp(18px, 3vw, 32px);
+  border-top: 1px solid var(--line);
+  padding: 17px 0;
+}
+.daily-macro .macro-value {
+  flex-wrap: wrap;
+  gap: 0 5px;
+  font-variant-numeric: tabular-nums;
+}
+.daily-macro .macro-name svg {
+  color: var(--tone-ink);
+}
+.daily-macro.protein {
+  --tone-ink: #517916;
+  --tone: var(--grass);
+}
+.daily-macro.carbs {
+  --tone-ink: #4964a2;
+  --tone: #8aacf2;
+}
+.daily-macro.fat {
+  --tone-ink: #68558d;
+  --tone: #bc9be5;
+}
+.daily-macro.fiber {
+  --tone-ink: #98642b;
+  --tone: #ffab60;
+}
+.daily-macro .bar div {
+  background: var(--tone);
+}
+.daily-macro small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+  font-size: 0.84rem;
+}
+.incomplete-macros {
+  color: #805120;
+  padding-bottom: 15px;
+  font-size: 0.86rem;
+}
+.meal-preview p {
+  font-size: 0.875rem;
+  font-weight: 540;
+  color: #4d5942;
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 370px) {
+  .goal-editor .segmented button {
+    padding-inline: 3px;
+  }
+  .profile-form .profile-measures {
+    gap: 6px;
+  }
+  .profile-form .profile-measures .number-field {
+    padding-inline: 6px;
+    gap: 2px;
+  }
+  .profile-form .profile-measures .number-field input {
+    font-size: 1rem;
+  }
+  .profile-form .profile-measures .number-field span {
+    font-size: 0.75rem;
+  }
+  .estimate-card {
+    padding: 13px 14px;
+  }
+  .estimated-macros span {
+    font-size: 0.84rem;
+  }
+  .estimated-macros strong {
+    font-size: 1.04rem;
+  }
+  .nutrition-visual.detailed {
+    gap: 13px;
+  }
+  .energy-left > span {
+    padding-inline: 6px;
+  }
+  .meal-preview p {
+    font-size: 0.81rem;
+  }
+  .macro-value {
+    flex-wrap: wrap;
+  }
+}

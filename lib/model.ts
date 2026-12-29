@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { dayKey, uid, validDay } from "./date"
+import { estimateTargets, goalKeys, goalsSchema, historySchema, profileSchema } from "./targets"
 
 export const metricKeys = ["vo2", "rhr", "hrv", "bodyMass", "bodyFat"] as const
 export type Metric = (typeof metricKeys)[number]
@@ -27,7 +28,13 @@ const number = (max = 50000) => z.number().finite().min(0).max(max)
 const whole = (max = 5000) => z.number().int().positive().max(max)
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const common = { id: key, date, created: whole(Number.MAX_SAFE_INTEGER) }
-const quantity = z.object({ kcal: number(), protein: number(3000), fiber: number(3000) })
+const quantity = z.object({
+  kcal: number(),
+  protein: number(3000),
+  fiber: number(3000),
+  carbs: number(10000).optional(),
+  fat: number(5000).optional(),
+})
 const item = z.object({
   id: key,
   name,
@@ -76,9 +83,10 @@ const record = z.discriminatedUnion("kind", [
   z.object({
     ...common,
     kind: z.literal("preferences"),
-    kcal: whole(30000),
-    protein: whole(1500),
-    fiber: whole(500),
+    ...goalsSchema.shape,
+    profile: profileSchema.optional(),
+    goalMode: z.enum(["auto", "manual"]).optional(),
+    goalHistory: historySchema.optional(),
     times: z.object({ protein: clock, creatine: clock, fish: clock, vitamin: clock }),
     doses: z.object({ creatine: z.string().max(32), fish: z.string().max(32), vitamin: z.string().max(32) }),
   }),
@@ -90,7 +98,7 @@ export type Preferences = Of<"preferences">
 export type Workout = Of<"workout">
 export type SetInput = Pick<Workout, "name" | "kg" | "sets" | "reps" | "unit" | "planItem">
 export type Food = Of<"food">
-export type FoodItem = Pick<Food, "name" | "portion" | "kcal" | "protein" | "fiber">
+export type FoodItem = Pick<Food, "name" | "portion" | keyof z.infer<typeof quantity>>
 export type Health = Of<"health">
 export type Photo = Of<"photo">
 export type PlanDay = z.infer<typeof segment>
@@ -102,6 +110,8 @@ export const defaultPrefs: Preferences = {
   date: "2000-01-01",
   kcal: 2200,
   protein: 120,
+  carbs: 293,
+  fat: 61,
   fiber: 25,
   times: { protein: "20:00", creatine: "09:00", fish: "12:30", vitamin: "09:00" },
   doses: { creatine: "", fish: "", vitamin: "" },
@@ -126,6 +136,10 @@ export function entryId(entry: Entry) {
 }
 export const entrySchema = record.refine((e) => {
   if (e.id !== entryId(e)) return false
+  if (e.kind === "preferences" && e.goalMode === "auto") {
+    const estimate = estimateTargets(e.profile)
+    return estimate.ok && goalKeys.every((k) => estimate.goals[k] === e[k])
+  }
   if (e.kind === "health") {
     const [lo, hi] = metrics[e.metric].range
     return e.value >= lo && e.value <= hi
@@ -162,6 +176,10 @@ export const totals = (foods: FoodItem[]) =>
       kcal: a.kcal + b.kcal,
       protein: a.protein + b.protein,
       fiber: a.fiber + b.fiber,
+      carbs: a.carbs + (b.carbs ?? 0),
+      fat: a.fat + (b.fat ?? 0),
+      missingCarbs: a.missingCarbs + Number(b.carbs === undefined),
+      missingFat: a.missingFat + Number(b.fat === undefined),
     }),
-    { kcal: 0, protein: 0, fiber: 0 },
+    { kcal: 0, protein: 0, fiber: 0, carbs: 0, fat: 0, missingCarbs: 0, missingFat: 0 },
   )

@@ -245,3 +245,73 @@ test("invalid values abort the entire local import, including earlier chunks", a
   assert.equal(state.entries.length, 1)
   assert.equal(state.count, 1)
 })
+
+test("profile, targets, historic goals and macros survive account sync, including profile removal", async (t) => {
+  const { send, sql } = memory()
+  const owner = await account("nutrition")
+  const { defaultPrefs, byKind } = await import("../lib/model")
+  const { estimateTargets, previousGoals, goalsForDay } = await import("../lib/targets")
+  const { parseFood, calculate } = await import("../lib/nutrition")
+  function device(name: string) {
+    let state = initialState
+    const journal = new Journal(
+      owner,
+      (next) => {
+        state = next
+      },
+      send("nutrition"),
+      name,
+    )
+    t.after(() => journal.close())
+    return { journal, items: () => state.entries }
+  }
+  const a = device("nutrition-phone"),
+    b = device("nutrition-fresh")
+  const result = estimateTargets({
+    age: 30,
+    sex: "male",
+    weight: 80,
+    height: 180,
+    goal: "maintain",
+    activity: "moderate",
+  })
+  assert.ok(result.ok)
+  const date = "2026-12-22"
+  const prefs = {
+    ...defaultPrefs,
+    ...base(date, "preferences"),
+    ...result.goals,
+    goalMode: "auto" as const,
+    goalHistory: previousGoals(defaultPrefs, result.goals, date),
+    profile: result.profile,
+    doses: { ...defaultPrefs.doses, fish: "1 粒" },
+  }
+  const meal = {
+    ...base(date),
+    kind: "food" as const,
+    meal: "午餐" as const,
+    ...calculate(parseFood("一碗米饭").items[0]),
+  }
+  await a.journal.start()
+  await a.journal.save([{ entry: prefs }, { entry: meal }])
+  await a.journal.sync()
+  await b.journal.start()
+  const restored = byKind(b.items(), "preferences")[0]
+  assert.deepEqual(restored, prefs)
+  assert.equal(goalsForDay(restored, "2026-12-21").kcal, 2200)
+  assert.equal(goalsForDay(restored, date).kcal, 2760)
+  assert.equal(byKind(b.items(), "food")[0].carbs, 42.3)
+  const other = await send("nutrition-other")("/api/entries", {
+    headers: { "X-GymHack-Account": await account("nutrition-other") },
+  })
+  assert.deepEqual(((await other.json()) as RemotePage).changes, [])
+  await b.journal.save([{ entry: { ...restored, profile: undefined, goalMode: "manual" } }])
+  await b.journal.sync()
+  await a.journal.sync()
+  const cleared = byKind(a.items(), "preferences")[0]
+  assert.equal(cleared.profile, undefined)
+  assert.equal(cleared.doses.fish, "1 粒")
+  assert.equal(cleared.kcal, 2760)
+  assert.equal(cleared.goalMode, "manual")
+  sql.close()
+})
