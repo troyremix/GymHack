@@ -139,6 +139,7 @@ function normalizeSetNumbers(s: string) {
       .replace(/(?<=\d)x(?=\d+\s*组)/g, " ")
       .replace(/(公斤|千克|kg|磅|lbs?|斤|组|次|个|下)\s*(乘以|乘|×|✕|\*|✖|by|x)\s*(?=\d)/gi, "$1 ")
       .replace(/(做|来|完成|练|推|拉)了?/g, " ")
+      .replace(/^\s*(?:我|请|补记|补录|记录了?|的)\s*(?=\d|热身|暖身|正式组|工作组|自重|徒手|负重)/, "")
       .replace(/(每组|1组)\s*(?:是|为)?\s*(?=\d+(?:个|次|下|秒|遍))/, (m) => (m.includes("每") ? " " : m))
       .replace(/(?:第|最后|最后第|下|接下来)\s*\d+\s*组/g, "，")
       .replace(/(\d+)\s*(?:公金|公斤重|k g|公斤的)/g, "$1kg")
@@ -199,12 +200,12 @@ function parseSegment(name: string, raw: string, inherited: number | null): Segm
     } else {
       sets = Number(x[1])
       reps = Number(x[2])
-      if (kg !== null && sets > 20 && separator.test(raw))
+      if (kg !== null && sets > 20 && (separator.test(raw) || raw.indexOf(x[0]) < loads[0].index!))
         return { error: "请把每组重量和次数写在一起，例如「60×8，65×7」" }
-      if (kg === null && (sets > 20 || !Number.isInteger(sets)) && !guideFor(name)?.body) {
+      if (kg === null && !guideFor(name)?.body && !/自重|徒手|\d/.test(text.replace(x[0], ""))) {
         kg = sets
         sets = 1
-        reason = "已按重量 × 次数填写，请确认"
+        reason ||= "已按重量 × 次数填写，请确认"
       }
     }
     unit = unitOf(x[4] || "")
@@ -229,12 +230,13 @@ function parseSegment(name: string, raw: string, inherited: number | null): Segm
   if (kg === null && inherited !== null) kg = inherited
   if (kg === null && body) kg = 0
   if (reps === null && loose.length) {
-    reps = loose.shift()!
-    if (loose.length && setMarks.length === 0) {
+    // Incidental notes must not reverse the weight, sets, reps convention.
+    if (loose.length > 1 && setMarks.length === 0) {
       if (separator.test(text)) return { error: "请写清每组次数，例如「60kg 8次，7次」" }
       sets = loose.shift()!
-      reason = "组数与次数的顺序不明确，请核对"
+      reason ||= orderReview
     }
+    reps = loose.shift()!
   }
   if (loose.length) return { error: "还有未识别的数字，请用逗号分开每组" }
   if (kg === null && reps === null) reason = "还需要重量或每组次数"
@@ -255,6 +257,8 @@ function parseSegment(name: string, raw: string, inherited: number | null): Segm
 }
 const phaseMarker = /(?:热身组?|暖身组?|正式组|工作组)\s*$/
 const phaseLabel = /热身组?|暖身组?|正式组|工作组/g
+const movementModifier =
+  /^(?:史密斯|器械|上斜|下斜|宽握|窄握|宽距|窄距|单臂|哑铃|杠铃|跪姿|坐姿|站姿|辅助|弹力带|反手|正手|暂停|固定器械|绳索|地板)$/
 
 // A list with one load and different counts, e.g. "60kg 8/8/7".
 // A lone slash such as 8/10 could also mean a target.
@@ -377,22 +381,27 @@ export function parseWorkout(
   const continuation =
     !matches.length && last && chosen === date && continuesExercise(normalizeSetNumbers(stripped), last.name)
   if (matches.length) {
-    let nextPhase = ""
+    let nextPrefix = ""
     matches.forEach((match, i) => {
-      const prefix = i === 0 ? stripped.slice(0, match.index) : nextPhase
+      let prefix = i === 0 ? stripped.slice(0, match.index) : nextPrefix
       let suffix = stripped.slice(match.index! + match[0].length, matches[i + 1]?.index)
       const phase = matches[i + 1] && phaseMarker.exec(suffix)
-      nextPhase = phase?.[0] || ""
+      nextPrefix = phase?.[0] || ""
       if (phase) suffix = suffix.slice(0, phase.index)
-      const extra = cleanPrefix(prefix)
+      else if (matches[i + 1]) {
+        const tail = suffix.split(separator).at(-1)!.trim()
+        if (tail && movementModifier.test(tail.replace(phaseLabel, "").trim())) {
+          nextPrefix = tail
+          suffix = suffix.slice(0, suffix.lastIndexOf(tail))
+        }
+      }
+      const extra = cleanPrefix(prefix.replace(phaseLabel, "").replace(/补记|补录/g, ""))
       let name = canonical(match[0])
-      if (
-        extra &&
-        /^(?:史密斯|器械|上斜|下斜|宽握|窄握|宽距|窄距|单臂|哑铃|杠铃|跪姿|坐姿|站姿|辅助|弹力带|反手|正手|暂停|负重|固定器械|绳索|地板)$/.test(
-          extra,
-        )
-      )
+      if (movementModifier.test(extra)) {
         name = canonical(extra + match[0])
+        // Once consumed by the movement name, a modifier isn't a set note.
+        prefix = prefix.replace(extra, "")
+      }
       parts.push({ name, content: prefix + " " + suffix })
     })
   } else if (continuation && last) {

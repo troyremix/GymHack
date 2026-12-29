@@ -109,6 +109,30 @@ test("light weights keep their meaning before another exercise, including aliase
   assert.equal(volume(inputEntries(result)), 935)
 })
 
+test("equipment, phase markers and brief notes do not change the shorthand order", () => {
+  for (const name of ["器械卧推", "暂停卧推", "宽握卧推", "上斜飞鸟"]) {
+    assert.deepEqual(sets(name + " 12 3 8"), [[name, 12, 3, 8]], name)
+    assert.deepEqual(sets(name + " 12×8"), [[name, 12, 1, 8]], name)
+    const draft = read(name + " 12 8 3")
+    assert.equal(draft.choice?.options[0].label, "改为 3 组 × 8 次", name)
+    assert.deepEqual(sets(draft.choice!.options[0].text), [[name, 12, 3, 8]], name)
+  }
+  for (const text of ["我做了卧推 60 3 8", "补记卧推60 3 8", "补录卧推 60kg 3 8", "卧推 60 3 8 轻松"]) {
+    const [set] = read(text).items
+    assert.deepEqual([set.name, set.kg, set.sets, set.reps], ["卧推", 60, 3, 8], text)
+  }
+  const warmup = read("卧推 60×8，热身上斜飞鸟 12×10")
+  assert.deepEqual(
+    warmup.items.map((w) => [w.name, w.kg, w.sets, w.reps, !!w.warmup]),
+    [
+      ["卧推", 60, 1, 8, false],
+      ["上斜飞鸟", 12, 1, 10, true],
+    ],
+  )
+  assert.equal(volume(inputEntries(warmup)), 480)
+  assert.deepEqual(read("卧推 60×8 65kg").items, [])
+})
+
 test("explicit set and repetition labels take precedence over shorthand order", () => {
   for (const text of [
     "飞鸟 13.5×8次×3组",
