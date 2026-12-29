@@ -1,0 +1,102 @@
+import { z } from "zod"
+import { dayKey, uid, validDay } from "./date"
+
+export const metricKeys = ["vo2","rhr","hrv","bodyMass","bodyFat"] as const
+export type Metric = typeof metricKeys[number]
+export const metrics:Record<Metric,{name:string, short:string, unit:string, range:[number,number], color:string}> = {
+  vo2:{name:"心肺适能",short:"VO₂ max",unit:"mL/kg/min",range:[1,150],color:"#168361"},
+  rhr:{name:"静息心率",short:"RHR",unit:"次/分",range:[15,240],color:"#db5548"},
+  hrv:{name:"心率变异性",short:"HRV · SDNN",unit:"ms",range:[0,1000],color:"#6560c4"},
+  bodyMass:{name:"体重",short:"Mass",unit:"kg",range:[1,600],color:"#367fc5"},
+  bodyFat:{name:"体脂率",short:"Body Fat",unit:"%",range:[0,100],color:"#ba6c29"},
+}
+export const supplementKeys = ["creatine","fish","vitamin"] as const
+export type Supplement = typeof supplementKeys[number]
+export type Reminder = "protein" | Supplement
+export const supplementNames = {protein:"蛋白质",creatine:"肌酸",fish:"鱼油",vitamin:"维生素"}
+export const mealNames = ["早餐","午餐","晚餐","加餐"] as const
+export const angles = ["正面","侧面","背面","其他"] as const
+export const units = ["次","秒","分钟"] as const
+const key = z.string().regex(/^[a-z0-9:_-]{1,110}$/i)
+const date = z.string().refine(validDay)
+const name = z.string().trim().min(1).max(80)
+const number = (max=50000) => z.number().finite().min(0).max(max)
+const whole = (max=5000) => z.number().int().positive().max(max)
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+const common = {id:key,date,created:whole(Number.MAX_SAFE_INTEGER)}
+const quantity = z.object({kcal:number(),protein:number(3000),fiber:number(3000)})
+const item = z.object({
+  id:key,name,sets:whole(100),reps:z.string().max(36),
+  load:z.number().min(0).max(2000).nullable(),note:z.string().max(600),
+})
+const segment = z.object({
+  id:key,title:name,weekday:z.number().int().min(0).max(6).nullable(),
+  exercises:z.array(item).max(80),note:z.string().max(800),
+})
+const record = z.discriminatedUnion("kind",[
+  z.object({...common,kind:z.literal("workout"),name,kg:number(2000).nullable(),sets:whole(100),reps:whole(86400).nullable(),unit:z.enum(units),planItem:key.optional()}),
+  z.object({...common,kind:z.literal("supp"),name:z.enum(supplementKeys),amount:z.string().max(32)}),
+  z.object({...common,...quantity.shape,kind:z.literal("food"),name,portion:z.string().max(48),meal:z.enum(mealNames)}),
+  z.object({...common,kind:z.literal("health"),metric:z.enum(metricKeys),value:number(1000),source:z.enum(["手动","Apple 健康","快捷指令","文件"])}),
+  z.object({...common,kind:z.literal("plan"),days:z.array(segment).min(1).max(90)}),
+  z.object({...common,kind:z.literal("session"),day:key}),
+  z.object({...common,kind:z.literal("photo"),angle:z.enum(angles),note:z.string().max(120)}),
+  z.object({...common,kind:z.literal("preferences"),
+    kcal:whole(30000),protein:whole(1500),fiber:whole(500),
+    times:z.object({protein:clock,creatine:clock,fish:clock,vitamin:clock}),
+    doses:z.object({creatine:z.string().max(32),fish:z.string().max(32),vitamin:z.string().max(32)}),
+  }),
+])
+export type Entry = z.infer<typeof record>
+export type Kind = Entry["kind"]
+export type Of<K extends Kind> = Extract<Entry, {kind:K}>
+export type Preferences = Of<"preferences">
+export type Workout = Of<"workout">
+export type SetInput = Pick<Workout,"name"|"kg"|"sets"|"reps"|"unit"|"planItem">
+export type Food = Of<"food">
+export type FoodItem = Pick<Food,"name"|"portion"|"kcal"|"protein"|"fiber">
+export type Health = Of<"health">
+export type Photo = Of<"photo">
+export type PlanDay = z.infer<typeof segment>
+export type Exercise = z.infer<typeof item>
+export const defaultPrefs:Preferences = {
+  id:"preferences",kind:"preferences",created:1,date:"2000-01-01",kcal:2200,protein:120,fiber:25,
+  times:{protein:"20:00",creatine:"09:00",fish:"12:30",vitamin:"09:00"},
+  doses:{creatine:"",fish:"",vitamin:""}
+}
+export const base = (date=dayKey(), id:string=uid()) => ({date, id, created:Date.now()})
+export const byKind = <K extends Kind>(entries:Entry[],kind:K):Of<K>[] => entries.filter((x):x is Of<K>=>x.kind===kind)
+export function entryId(entry:Entry) {
+  switch(entry.kind) {
+    case "plan":case "preferences": return entry.kind
+    case "session":return "session:"+entry.date
+    case "supp":return "supp:"+entry.date+":"+entry.name
+    case "health":return "health:"+entry.date+":"+entry.metric
+    default: return entry.id
+  }
+}
+export const entrySchema = record.refine(e=>{
+  if(e.id!==entryId(e)) return false
+  if(e.kind==="health"){
+    const [lo,hi]=metrics[e.metric].range
+    return e.value>=lo && e.value<=hi
+  }
+  if(e.kind==="workout" && e.kg===null && e.reps===null) return false
+  return !["food","workout","photo"].includes(e.kind) || z.string().uuid().safeParse(e.id).success
+})
+export const changeSchema = z.object({
+  id:key,rev:z.string().regex(/^\d{13}-[0-9a-f-]{36}$/),data:entrySchema.nullable(),
+}).refine(c=>!c.data||c.data.id===c.id)
+export type Change = z.infer<typeof changeSchema>
+export const changeBatch = z.array(changeSchema).min(1).max(80)
+export const newRevision = (after?:string) => Math.max(Date.now(),Number(after?.slice(0,13)||0)+1)+"-"+uid()
+export type Row = Change & {seq:number}
+export type RemotePage = {changes: Row[], more:boolean}
+export const maxImageBytes = 5*1024*1024
+export const maxChangeBytes = 250000
+export const sizeBytes = (s:string) => new TextEncoder().encode(s).byteLength
+export const makeWorkout = (set:SetInput,date:string):Workout => ({...base(date),kind:"workout",...set})
+export const mealForNow = (hr=new Date().getHours()):Food["meal"] => hr<5?"加餐":hr<11?"早餐":hr<15?"午餐":hr<17?"加餐":hr<21?"晚餐":"加餐"
+export const totals = (foods:FoodItem[]) => foods.reduce((a,b)=>({
+  kcal:a.kcal+b.kcal, protein:a.protein+b.protein, fiber:a.fiber+b.fiber,
+}),{kcal:0,protein:0,fiber:0})
