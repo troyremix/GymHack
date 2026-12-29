@@ -1,4 +1,4 @@
-import { Miniflare } from "miniflare"
+import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 import { readFileSync, readdirSync } from "node:fs"
 import { join, resolve } from "node:path"
 const root=resolve("dist/server")
@@ -12,10 +12,10 @@ function esm(dir){
 }
 export async function createWorker(){
   const files=esm(root).sort((a,b)=>a.path===join(root,"index.js")?-1:b.path===join(root,"index.js")?1:0)
-  const mf=new Miniflare({
+  const mf=new Miniflare(convertV4MiniflareOptions({
     modules:files,modulesRoot:root,compatibilityDate:"2026-05-01",compatibilityFlags:["nodejs_compat"],
     d1Databases:["DB"],r2Buckets:["BUCKET"],cf:false,verbose:false,
-  })
+  }))
 
   const db=await mf.getD1Database("DB")
   for(const file of readdirSync("drizzle").filter(x=>x.endsWith(".sql")).sort()){

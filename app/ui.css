@@ -231,7 +231,7 @@
   .week-day i{bottom:5px}
   .today-grid,.two-col,.health-grid,.plan-grid,.plan-empty{grid-template-columns:minmax(0,1fr);gap:var(--gap)}
   .home-training,.home-nutrition{display:contents}
-  .training-hero{aspect-ratio:2.04;min-height:202px;background-position:48% 50%}
+  .training-hero{aspect-ratio:auto;min-width:0;min-height:clamp(202px,51vw,274px);background-position:48% 50%}
   .hero-content{padding:20px 0 20px 22px;width:74%}
   .hero-top{font-size:.8rem;gap:6px;letter-spacing:.02em}
   .hero-top svg{width:17px}

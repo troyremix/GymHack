@@ -144,7 +144,7 @@ nav{display:flex;align-items:center;gap:6px}
 .training-hero{
   position:relative;isolation:isolate;color:white;min-height:280px;border-radius:var(--r);overflow:hidden;
   background:#090a09 url("/lift.webp") no-repeat center center/cover;
-  display:flex;align-items:center;aspect-ratio:2.33;
+  display:flex;align-items:center;width:100%;min-width:0;aspect-ratio:2.33;
 }
 .training-hero::before{
   content:"";position:absolute;inset:0;z-index:-1;

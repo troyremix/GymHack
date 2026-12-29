@@ -1,14 +1,14 @@
 "use client"
 import { useMemo,useState,useEffect } from "react"
 import {
-  AlarmClock, Beef, Bell, BellRing, CalendarPlus, Check, ChevronRight, CirclePlus,
-  CookingPot, Fish, Flame, Leaf, Milk, Pill, Plus, Settings2, SlidersHorizontal,
-  Trash2, Utensils, X, FlaskConical, PencilLine, Clock3, BadgeCheck, Download, Wheat,
+  Beef, Bell, CalendarPlus, ChevronRight,
+  Fish, Flame, Leaf, Milk, Pill, Plus, Settings2,
+  X, FlaskConical,
 } from "lucide-react"
-import { base, byKind, mealForNow, mealNames, supplementKeys, supplementNames, totals,
+import { base, byKind, mealForNow, mealNames, supplementNames, totals,
   type Food, type FoodItem, type Preferences, type Supplement,type Reminder } from "../lib/model"
-import { calculate, foods, lookupFood, nutritionNotes, parseFood, serving, type Serving } from "../lib/nutrition"
-import { dayKey, pretty, round, timeOf, validDay } from "../lib/date"
+import { calculate, lookupFood, nutritionNotes, parseFood, serving, type Serving } from "../lib/nutrition"
+import { dayKey, pretty, timeOf, validDay } from "../lib/date"
 import { calendar, dueToday, reminderKeys } from "../lib/reminders"
 import { DateCaption,DateField,DeleteButton,ErrorMsg,Numeric,PageHeading,Panel,ProgressLine,SectionTitle, Submit,Tabs, Tick, useApp } from "./shared"
 
@@ -150,7 +150,7 @@ function PortionEditor({item,onChange,onRemove}:{item:Serving;onChange:(i:Servin
   </div>
 }
 export function FoodPanel({initial,entry,protein,meal}:{initial?:FoodItem;entry?:Food;protein?:boolean;meal?:Food["meal"]}){
-  const {date,setDate,open,close,entries,save,remove,setError,today}=useApp()
+  const {date,setDate,close,entries,save,remove,setError,today}=useApp()
   const [when,setWhen]=useState(entry?.date||date)
   const [type,setType]=useState<Food["meal"]>(entry?.meal||meal||(protein?"加餐":mealForNow()))
   const [mode,changeMode]=useState<"快速估算"|"手动填写">(entry||initial||protein?"手动填写":"快速估算")

@@ -1,9 +1,9 @@
 "use client"
 import { useMemo,useEffect,useRef,useState } from "react"
-import { Activity, ArrowUpFromLine, Scale, HeartPulse, Plus, FileUp, SquarePen, Percent, Clipboard, ClipboardCheck, Upload, ChevronRight, ShieldCheck, ChevronDown, ChartSpline, Wind, CircleAlert, Copy, BookOpen, X, Check } from "lucide-react"
+import { Activity, Scale, HeartPulse, Plus, FileUp, SquarePen, Percent, ClipboardCheck, Upload, ChevronRight, ShieldCheck, ChevronDown, ChartSpline, Wind, Copy,  } from "lucide-react"
 import { byKind,metrics,metricKeys,type Metric,type Health } from "../lib/model"
 import { healthNotes,makeHealth,metricLabel,parseHealthFile,parseHealthText,seriesFor,shortcutRows } from "../lib/health"
-import { dayKey,shortDate,fullDate,pretty,rangeDays,shift,validDay } from "../lib/date"
+import { shortDate,fullDate,pretty,rangeDays,shift,validDay } from "../lib/date"
 import { DateField,ErrorMsg,DeleteButton,Panel,PageHeading,Numeric,Tabs,Tick,Submit,useApp,SectionTitle } from "./shared"
 
 const metricIcons={vo2:Wind,rhr:HeartPulse,hrv:Activity,bodyMass:Scale,bodyFat:Percent}

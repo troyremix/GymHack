@@ -1,14 +1,14 @@
 "use client"
 import { useState, useMemo } from "react"
 import {
-  Check,ChevronDown,ClipboardPaste, ClipboardList, Dumbbell, FileText, ListChecks,
-  Mic, PencilLine, Plus, Repeat2, Play, Trash2, BookOpen, CircleCheck, CalendarDays,
+  Check,ChevronDown,ClipboardPaste, ClipboardList, FileText,
+  Mic, Plus, BookOpen, CircleCheck, CalendarDays,
 } from "lucide-react"
 import { base,byKind, type Exercise,type PlanDay, type SetInput } from "../lib/model"
 import { parsePlan, samplePlan, progress, prescription, repCount } from "../lib/plan"
 import { guideFor,similar } from "../lib/exercises"
-import { pretty,shortDate } from "../lib/date"
-import { Panel, PageHeading, DateCaption, ProgressLine, Tick, Submit, SectionTitle, DeleteButton, useApp, ErrorMsg } from "./shared"
+import { shortDate } from "../lib/date"
+import { Panel, PageHeading, DateCaption, ProgressLine, Submit, DeleteButton, useApp, ErrorMsg } from "./shared"
 
 function saveText(days:PlanDay[]){
   return days.map(d=>[d.title,d.note,...d.exercises.map(x=>`${x.name} ${x.load!==null?x.load+"kg ":""}${x.sets}组${x.reps?" × "+x.reps:""}${x.note?"，"+x.note:""}`)].filter(Boolean).join("\n")).join("\n\n")
@@ -124,7 +124,7 @@ export function PlanPage(){
     <PageHeading title="训练计划" subtitle={<DateCaption/>} action={!!days.length&&<button className="btn light" onClick={()=>open({kind:"planImport"})}><ClipboardPaste size={18}/>更新计划</button>}/>
     {showing?<div className="plan-grid">
       <div className="day-options" role="group" aria-label="选择训练日">
-        {days.map((d,i)=><button key={d.id} aria-pressed={d.id===showing.id} onClick={()=>set(d.id)}>
+        {days.map(d=><button key={d.id} aria-pressed={d.id===showing.id} onClick={()=>set(d.id)}>
           <div><strong>{d.title}</strong><small>{d.exercises.length?d.exercises.length+" 个动作":"休息日"}</small></div>
           {day?.id===d.id&&<Check size={18}/>}
         </button>)}

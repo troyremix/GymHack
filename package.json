@@ -20,45 +20,42 @@
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.2.6",
     "@fontsource/barlow": "^5.2.6",
-    "drizzle-orm": "0.45.2",
+    "drizzle-orm": "0.45.4",
     "fflate": "^0.8.2",
     "idb": "^8.0.3",
     "lucide-react": "^1.31.0",
-    "next": "16.3.4",
-    "react": "19.2.6",
-    "react-dom": "19.2.6",
-    "zod": "^3.25.76"
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.37.1",
-    "@cloudflare/workers-types": "4.20260515.1",
+    "@cloudflare/vite-plugin": "1.72.4",
+    "@cloudflare/workers-types": "5.20261225.1",
     "@playwright/test": "1.58.2",
-    "@testing-library/react": "^16.3.0",
-    "@testing-library/user-event": "^14.6.1",
-    "@types/jsdom": "^27.0.0",
     "@types/node": "^24.1.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "@vitejs/plugin-react": "6.0.2",
-    "@vitejs/plugin-rsc": "0.5.26",
-    "drizzle-kit": "0.31.10",
+    "@vitejs/plugin-react": "6.4.0",
+    "@vitejs/plugin-rsc": "0.5.41",
+    "drizzle-kit": "0.31.11",
     "fake-indexeddb": "^6.2.2",
-    "jsdom": "^27.0.0",
-    "json-rpc-2.0": "1.7.1",
-    "miniflare": "4.20260515.0",
-    "raw-body": "3.0.2",
-    "react-server-dom-webpack": "19.2.6",
-    "sharp": "0.35.4",
+    "miniflare": "5.20261217.0",
+    "react-server-dom-webpack": "19.3.1",
+    "sharp": "0.35.6",
     "tsx": "^4.20.5",
     "typescript": "5.9.3",
-    "vinext": "1.0.0-beta.5",
-    "vite": "8.0.13",
-    "wrangler": "4.92.0"
+    "vinext": "1.4.9",
+    "vite": "8.4.6",
+    "wrangler": "4.176.1"
   },
   "type": "module",
   "overrides": {
-    "miniflare": {
-      "sharp": "0.35.4"
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
+    },
+    "satori": {
+      "fflate": "0.7.5"
     }
   }
 }

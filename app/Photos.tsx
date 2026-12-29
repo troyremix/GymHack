@@ -1,6 +1,6 @@
 "use client"
 import { useState,useRef,useEffect, type CSSProperties } from "react"
-import { Camera, ImagePlus, LockKeyhole, Columns2, Images, GripVertical, LoaderCircle, RefreshCw, Scan, UserRound, ImageOff, Plus, ChevronDown, X } from "lucide-react"
+import { Camera, LockKeyhole, Columns2, Images, GripVertical, LoaderCircle, RefreshCw, Scan, UserRound, X } from "lucide-react"
 import { base,byKind,angles,type Photo } from "../lib/model"
 import { dayKey, fullDate, rangeDays,shortDate,timeOf,validDay } from "../lib/date"
 import { compressPhoto } from "../lib/photo"
