@@ -87,7 +87,59 @@ const fallbackURL =
   "https://raw.githubusercontent.com/troyremix/GymHack/a5a041ef23d4f96019989a8018bf2bdd24a93b62/public" +
   fileURL
 
-function DownloadShortcut({ secret, active, paired }: { secret: string; active: boolean; paired: boolean }) {
+// Keep the signed release independent of the account. A sign-in redirect,
+// offline page or incomplete response must never be saved as a Shortcut.
+const signedFingerprint = "01e40d590af47ef89197bc9cc4f1e87e165e1f69bc87711fd7e9d58c12ab636e"
+function useShortcutFile() {
+  const [href, setHref] = useState("")
+  useEffect(() => {
+    const controller = new AbortController()
+    let live = true
+    let local = ""
+    const timer = setTimeout(() => controller.abort(), 12000)
+    void (async () => {
+      try {
+        const response = await fetch(fileURL, {
+          cache: "no-store",
+          redirect: "error",
+          signal: controller.signal,
+        })
+        if (!response.ok) throw Error()
+        const data = await response.arrayBuffer()
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data))
+        const hash = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")
+        if (hash !== signedFingerprint) throw Error()
+        if (!live) return
+        const file = new File([data], filename, { type: "application/octet-stream" })
+        local = URL.createObjectURL(file)
+        setHref(local)
+      } catch {
+        if (live) setHref(fallbackURL)
+      } finally {
+        clearTimeout(timer)
+      }
+    })()
+    return () => {
+      live = false
+      clearTimeout(timer)
+      controller.abort()
+      if (local) URL.revokeObjectURL(local)
+    }
+  }, [])
+  return href
+}
+
+function DownloadShortcut({
+  secret,
+  active,
+  paired,
+  href,
+}: {
+  secret: string
+  active: boolean
+  paired: boolean
+  href: string
+}) {
   const [copy, setCopy] = useState<"ready" | "ok" | "failed">("ready")
   // Trigger both operations in the tap gesture. iOS can reject clipboard
   // writes after an awaited network request. Never append a key to the file.
@@ -104,15 +156,24 @@ function DownloadShortcut({ secret, active, paired }: { secret: string; active: 
   }
   return (
     <div className="shortcut-install">
-      <a
-        href={fileURL}
-        download={filename}
-        className={secret ? "btn primary shortcut-download" : "text-btn shortcut-download"}
-        onClick={copyKey}
-      >
-        <Download size={17} />
-        {secret ? "复制密钥并下载快捷指令" : active ? "重新下载快捷指令" : "下载已签名的快捷指令"}
-      </a>
+      {href ? (
+        <a
+          href={href}
+          target={href === fallbackURL ? "_blank" : undefined}
+          rel="noopener noreferrer"
+          download={filename}
+          className={secret ? "btn primary shortcut-download" : "text-btn shortcut-download"}
+          onClick={copyKey}
+        >
+          <Download size={17} />
+          {secret ? "复制密钥并下载快捷指令" : active ? "重新下载快捷指令" : "下载已签名的快捷指令"}
+        </a>
+      ) : (
+        <button disabled className="btn passive">
+          正在准备快捷指令…
+        </button>
+      )}
+      {href === fallbackURL && <p className="subtle">本地文件加载失败，已切换到 GitHub 上的同版签名文件。</p>}
       {secret && (
         <>
           {copy === "ok" && (
@@ -254,6 +315,7 @@ function Setup({ paired, active }: { paired: boolean; active: boolean }) {
 }
 export function ShortcutPanel() {
   const { account, prefs, syncNow, open } = useApp()
+  const download = useShortcutFile()
   const [status, setStatus] = useState<Status>()
   const [secret, setSecret] = useState("")
   const [busy, setBusy] = useState(false)
@@ -404,7 +466,13 @@ export function ShortcutPanel() {
             </button>
           </>
         )}
-        <DownloadShortcut key={status?.linked} paired={paired} active={received} secret={secret} />
+        <DownloadShortcut
+          href={download}
+          key={status?.linked}
+          paired={paired}
+          active={received}
+          secret={secret}
+        />
         <Setup paired={paired} active={received} />
         {paired && (
           <>

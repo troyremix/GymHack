@@ -438,10 +438,11 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
   await page.goto(origin + "/#health-sync")
   await expect(button(panel, "生成配对密钥")).toBeVisible()
   const fileName = "GymHack 健康同步.shortcut"
-  const href = "/" + encodeURIComponent(fileName)
+  const href = /^blob:https:\/\/gymhack\.example\//
   const blankLink = panel.getByRole("link", { name: "下载已签名的快捷指令" })
   await expect(blankLink).toHaveAttribute("download", fileName)
   await expect(blankLink).toHaveAttribute("href", href)
+  const validatedURL = await blankLink.getAttribute("href")
   await expect(panel.getByText("新建快捷指令", { exact: true })).not.toBeVisible()
   await frame(page, info, "shortcut-start")
   await panel.locator(".shortcut-goals").click()
@@ -482,7 +483,7 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
     })
   })
   const oneTap = panel.getByRole("link", { name: "复制密钥并下载快捷指令" })
-  await expect(oneTap).toHaveAttribute("href", href)
+  await expect(oneTap).toHaveAttribute("href", validatedURL)
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 12000 }), oneTap.click()])
   expect(download.suggestedFilename()).toBe(fileName)
   const file = await readFile(await download.path())
@@ -567,4 +568,26 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
   await expect(panel).toHaveCount(0)
   await openTab(page, "饮食")
   await expect(page.locator(".energy-left strong")).toHaveText("2790")
+})
+
+test("a sign-in document cannot be downloaded in place of the signed iPhone file", async ({ page }) => {
+  await page.route(/\.shortcut$/, (request) =>
+    request.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: "<html>Session expired</html>",
+    }),
+  )
+  await openTab(page, "健康")
+  await button(page, "每日同步").click()
+  const panel = dialog(page)
+  const link = panel.getByRole("link", { name: "下载已签名的快捷指令" })
+  const path = encodeURIComponent("GymHack 健康同步.shortcut")
+  await expect(link).toHaveAttribute(
+    "href",
+    "https://raw.githubusercontent.com/troyremix/GymHack/a5a041ef23d4f96019989a8018bf2bdd24a93b62/public/" +
+      path,
+  )
+  await expect(link).toHaveAttribute("target", "_blank")
+  await expect(panel.getByText(/已切换到 GitHub/)).toBeVisible()
 })
