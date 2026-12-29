@@ -56,7 +56,25 @@ const segment = z.object({
   exercises: z.array(item).max(80),
   note: z.string().max(800),
 })
+// Historical bests describe a result, not a workout. They must never add
+// training days, reps, volume, plan progress, or recommendations.
+export const benchmarkSchema = z
+  .object({
+    name,
+    date,
+    kg: number(2000).positive(),
+    perHand: z.literal(true).optional(),
+    assisted: z.literal(true).optional(),
+  })
+  .strict()
+export type Benchmark = z.infer<typeof benchmarkSchema>
 const record = z.discriminatedUnion("kind", [
+  z.object({
+    ...common,
+    kind: z.literal("benchmarks"),
+    source: z.literal("Dot"),
+    items: z.array(benchmarkSchema).min(1).max(200),
+  }),
   z.object({
     ...common,
     kind: z.literal("workout"),
@@ -160,6 +178,7 @@ export const byKind = <K extends Kind>(entries: Entry[], kind: K): Of<K>[] =>
   entries.filter((x): x is Of<K> => x.kind === kind)
 export function entryId(entry: Entry) {
   switch (entry.kind) {
+    case "benchmarks":
     case "plan":
     case "preferences":
       return entry.kind
@@ -173,6 +192,7 @@ export function entryId(entry: Entry) {
       return entry.id
   }
 }
+export const benchmarksOf = (entries: Entry[]) => byKind(entries, "benchmarks")[0]?.items ?? []
 export const entrySchema = record.refine((e) => {
   if (e.id !== entryId(e)) return false
   if (e.kind === "preferences" && e.goalMode === "auto") {

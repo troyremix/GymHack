@@ -1,4 +1,4 @@
-import { base, byKind, totals, type Entry, type Preferences, type Food } from "./model"
+import { base, benchmarksOf, byKind, totals, type Entry, type Preferences, type Food } from "./model"
 import { rangeDays, shift, weekday, pretty, round } from "./date"
 import { goalsForDay, directions, estimateTargets, previousGoals } from "./targets"
 import { canonical, guideFor, similar } from "./exercises"
@@ -68,12 +68,14 @@ export function weekly(entries: Entry[], prefs: Preferences, today: string, prev
     for (const ex of day.exercises) group(ex.name).plan += ex.sets
   }
   const prs: string[] = []
+  const baseline = benchmarksOf(entries)
   for (const w of current) group(w.name).sets += w.sets
   const names = [...new Set(current.map((w) => canonical(w.name)))]
   for (const name of names) {
     const stats = records(
       current.filter((w) => similar(w.name, name)),
       past.filter((w) => similar(w.name, name)),
+      baseline.find((w) => w.date <= end && similar(w.name, name)),
     )
     if (stats.reasons.length) prs.push(name + " · " + stats.reasons[0])
   }

@@ -1,5 +1,5 @@
-import { canonical, guideFor, similar } from "./exercises"
-import { base, type Workout, type Exercise, type PlanDay, type Of } from "./model"
+import { assistedLift, canonical, guideFor, similar } from "./exercises"
+import { base, type Benchmark, type Workout, type Exercise, type PlanDay, type Of } from "./model"
 import { pretty, round } from "./date"
 import { numbers } from "./numerals"
 import { progress } from "./plan"
@@ -81,12 +81,34 @@ export function modifySession(session: Of<"session">, id: string, name?: string)
 export function volume(rows: Workout[]) {
   return round(
     rows.reduce(
-      (n, w) => n + (!w.warmup && w.unit === "次" && w.kg && w.reps ? w.kg * w.reps * w.sets : 0),
+      (n, w) =>
+        n +
+        (!w.warmup && w.unit === "次" && w.kg && w.reps && !assistedLift(w.name)
+          ? w.kg * w.reps * w.sets
+          : 0),
       0,
     ),
     2,
   )
 }
+export function estimatedMax(w: Workout) {
+  if (
+    w.warmup ||
+    w.unit !== "次" ||
+    !w.kg ||
+    !w.reps ||
+    w.reps > 10 ||
+    guideFor(w.name)?.body ||
+    assistedLift(w.name)
+  )
+    return 0
+  return round(w.kg * (w.reps === 1 ? 1 : 1 + w.reps / 30))
+}
+
+export function improves(kg: number, previous: number, assisted: boolean) {
+  return kg > 0 && (!previous || (assisted ? kg < previous : kg > previous))
+}
+
 export function strength(rows: Workout[]) {
   const work = rows.filter((w) => !w.warmup)
   let kg = 0,
@@ -94,24 +116,26 @@ export function strength(rows: Workout[]) {
     estimate = 0
   for (const w of work) {
     if (w.kg === null || w.unit !== "次") continue
-    if (w.kg > kg) {
+    if (improves(w.kg, kg, assistedLift(w.name))) {
       kg = w.kg
       reps = 0
     }
     if (w.kg === kg && w.reps) reps = Math.max(reps, w.reps)
-    if (w.kg && w.reps && w.reps <= 10 && !guideFor(w.name)?.body)
-      estimate = Math.max(estimate, w.kg * (w.reps === 1 ? 1 : 1 + w.reps / 30))
+    estimate = Math.max(estimate, estimatedMax(w))
   }
   return { kg, reps, estimate: round(estimate), volume: volume(work) }
 }
-export function records(rows: Workout[], history: Workout[]) {
+export function records(rows: Workout[], history: Workout[], baseline?: Benchmark) {
   const current = strength(rows)
   const past = history.filter((w) => !w.warmup && w.unit === "次")
   const previous = strength(past)
   const atWeight = past.filter((w) => w.kg === current.kg && w.reps !== null)
   const bestReps = atWeight.reduce((n, e) => Math.max(n, e.reps || 0), 0)
   const reasons = []
-  if (previous.kg > 0 && current.kg > previous.kg) reasons.push("重量新高")
+  const assisted = !!baseline?.assisted || (!!rows[0] && assistedLift(rows[0].name))
+  const reference = baseline && improves(baseline.kg, previous.kg, assisted) ? baseline.kg : previous.kg
+  if (reference > 0 && improves(current.kg, reference, assisted))
+    reasons.push(assisted ? "辅助更少" : "重量新高")
   if (bestReps > 0 && current.reps > bestReps) reasons.push("同重量次数新高")
   if (previous.estimate > 0 && current.estimate > previous.estimate) reasons.push("预估 1RM 新高")
   return { ...current, reasons }
@@ -139,7 +163,7 @@ export function progression(ex: Exercise, date: string, rows: Workout[]) {
   const target = [...reps]
   const smallest = Math.min(...reps)
   const top = smallest >= upper
-  const increase = top && load > 0 && latest.at(-1)?.reserve === true
+  const increase = top && load > 0 && latest.at(-1)?.reserve === true && !assistedLift(ex.name)
   if (!top && smallest >= lower) target[target.lastIndexOf(smallest)]++
   const goal = increase
     ? "上次有余力，状态好可试最小一档"

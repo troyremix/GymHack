@@ -10,7 +10,7 @@ function esm(dir) {
     return [{ type: "ESModule", path }]
   })
 }
-export async function createWorker() {
+export async function createWorker(bindings = {}) {
   const files = esm(root).sort((a, b) =>
     a.path === join(root, "index.js") ? -1 : b.path === join(root, "index.js") ? 1 : 0,
   )
@@ -20,6 +20,7 @@ export async function createWorker() {
       modulesRoot: root,
       compatibilityDate: "2026-05-01",
       compatibilityFlags: ["nodejs_compat"],
+      bindings,
       d1Databases: ["DB"],
       r2Buckets: ["BUCKET"],
       cf: false,

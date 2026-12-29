@@ -11,6 +11,7 @@ export function interpret(
   rows: Workout[],
   today: string,
   now = Date.now(),
+  personal: string[] = [],
 ): Spoken {
   const sameDay = rows.filter((w) => w.date === date).sort((a, b) => b.created - a.created)
   const last = sameDay[0]
@@ -28,7 +29,7 @@ export function interpret(
     /^(?:这组|这一组|下一组|下组|又做了?|再做了?|继续|第[0-9一二三四五六七八九十两]+组|再来一组|同样重量|还是|再记一组)/.test(
       text,
     )
-  const names = [...text.matchAll(exerciseNames())]
+  const names = [...text.matchAll(exerciseNames(personal))]
   const rest = restSeconds(text)
   const stale = !last || now - last.created > 60 * 60 * 1000 || date !== today
   const review = stale ? "请确认是这天的上一组" : last?.warmup ? "上一组是热身，请核对" : ""
@@ -38,7 +39,7 @@ export function interpret(
       return blocked("上一组是" + last.name + "，请核对动作。可在训练记录中选择要修改的组")
     const detail = numbers(
       text
-        .replace(exerciseNames(), "")
+        .replace(exerciseNames(personal), "")
         .replace(
           /上一组|上组|前一组|刚才|刚刚|那一组|这一组|这组|那组|其实|实际|只|改成|改为|改一下|改下|更正|纠正|说错了?|记错了?|不对|应该|做了?|是|的|次数|重量|为|我|了/g,
           "",
@@ -96,7 +97,7 @@ export function interpret(
     }
   }
   const warm = /热身/.test(text)
-  const parsed = parseWorkout(raw.replace(/热身组?|暖身组?/g, ""), date, last, today)
+  const parsed = parseWorkout(raw.replace(/热身组?|暖身组?/g, ""), date, last, today, personal)
   if (warm) parsed.items = parsed.items.map((w) => ({ ...w, warmup: true }))
   if (last && follow && !names.length) parsed.review = parsed.review || review
   return { ...parsed, rest }

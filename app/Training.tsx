@@ -17,8 +17,17 @@ import {
   Trophy,
 } from "lucide-react"
 import { pretty, shortDate, timeOf, validDay } from "../lib/date"
-import { guideFor, guides, similar, exerciseNames } from "../lib/exercises"
-import { byKind, makeWorkout, type SetInput, type Workout, type Entry, units } from "../lib/model"
+import { PersonalBests } from "./PersonalBests"
+import { assistedLift, exerciseKey, guideFor, guides, similar, exerciseNames } from "../lib/exercises"
+import {
+  benchmarksOf,
+  byKind,
+  makeWorkout,
+  type SetInput,
+  type Workout,
+  type Entry,
+  units,
+} from "../lib/model"
 import { formatSet, groupSets } from "../lib/voice"
 import { interpret, speechEntries } from "../lib/training-speech"
 import { records, volume, sessionFor, restSeconds, forSet, nextUp, progression } from "../lib/training"
@@ -124,6 +133,7 @@ function TrainingLog() {
   const { open, entries, todayRows, date, day, today, save } = useApp()
   const training = byKind(todayRows, "workout")
   const grouped = groupSets(training)
+  const baselines = benchmarksOf(entries)
   const history = byKind(entries, "workout").filter((w) => w.date < date)
   const recent = groupSets(history).slice(0, 4)
   const workVolume = volume(training)
@@ -147,6 +157,7 @@ function TrainingLog() {
             const stats = records(
               g.entries,
               history.filter((w) => similar(w.name, g.name)),
+              baselines.find((item) => item.date <= date && similar(item.name, g.name)),
             )
             const best = stats.reasons.length > 0
             const final = g.entries.find((w) => !w.warmup && w.unit === "次" && !!w.kg && !!w.reps)
@@ -166,7 +177,7 @@ function TrainingLog() {
                       {!!best && (
                         <span className="pr">
                           <Trophy size={13} />
-                          新高
+                          {stats.reasons.includes("辅助更少") ? "辅助更少" : "新高"}
                         </span>
                       )}
                     </strong>
@@ -179,12 +190,18 @@ function TrainingLog() {
                   </span>
                   <span className="row-amount">
                     {g.max === null ? (
-                      "未记重量"
+                      g.entries.every((w) => w.warmup) ? (
+                        "热身"
+                      ) : g.entries.every((w) => w.unit !== "次") ? (
+                        "计时"
+                      ) : (
+                        "未记重量"
+                      )
                     ) : g.max === 0 ? (
                       "自重"
                     ) : (
                       <>
-                        <small>最大 </small>
+                        <small>{assistedLift(g.name) ? "最少辅助 " : "最大 "}</small>
                         {pretty(g.max, 2)} <small>kg</small>
                       </>
                     )}
@@ -193,9 +210,9 @@ function TrainingLog() {
                 </button>
                 {visible && (
                   <div className="group-details">
-                    {!!stats.volume && (
+                    {(!!stats.volume || best) && (
                       <p className="set-stats">
-                        容量 {pretty(stats.volume)} kg
+                        {!!stats.volume && "容量 " + pretty(stats.volume) + " kg"}
                         {stats.estimate ? " · 预估 1RM " + pretty(stats.estimate) + " kg" : ""}
                         {stats.reasons.length > 0 && <b>{stats.reasons.join(" · ")}</b>}
                       </p>
@@ -280,6 +297,7 @@ export function Today() {
       <div className="home-training">
         <Hero />
         <RestStrip />
+        <PersonalBests />
         <QuickActions />
         <TrainingLog />
       </div>
@@ -333,11 +351,22 @@ export function WorkoutPanel({
     day?.exercises.find((e) => e.id === chosen.planItem && similar(e.name, name)) ||
     day?.exercises.find((e) => similar(e.name, name))
   const goal = planned && progression(planned, when, workouts)
-  const names = [...new Set([...workouts.slice(0, 50).map((w) => w.name), ...guides.map((g) => g.name)])]
+  const baselines = benchmarksOf(entries)
+  const benchmark = baselines.find((b) => similar(b.name, name))
+  const names = [...workouts.slice(0, 50), ...baselines, ...guides].map((w) => w.name)
+  const shown = new Set<string>()
   const options = names
     .filter((n) =>
-      (guideFor(n)?.aliases || [n]).some((alias) => alias.toLowerCase().includes(name.trim().toLowerCase())),
+      [n, ...(guideFor(n)?.aliases || [])].some((alias) =>
+        alias.toLowerCase().includes(name.trim().toLowerCase()),
+      ),
     )
+    .filter((n) => {
+      const key = exerciseKey(n)
+      if (shown.has(key)) return false
+      shown.add(key)
+      return true
+    })
     .slice(0, 8)
   const set: { [K in keyof SetInput]: SetInput[K] } = {
     name: name.trim(),
@@ -431,7 +460,15 @@ export function WorkoutPanel({
             上次 {goal.last} · {goal.goal}
           </p>
         )}
-        <Numeric value={kg} set={kgSet} label="重量" suffix="kg" step={2.5} placeholder="可留空" adjust />
+        <Numeric
+          value={kg}
+          set={kgSet}
+          label={assistedLift(name) ? "辅助重量" : benchmark?.perHand ? "单只重量" : "重量"}
+          suffix="kg"
+          step={2.5}
+          placeholder="可留空"
+          adjust
+        />
         <div className="fields pair">
           <Numeric label="组数" value={sets} set={setsSet} integer adjust min={1} max={100} />
           <Numeric
@@ -479,8 +516,22 @@ export function WorkoutPanel({
   )
 }
 export function VoicePanel() {
-  const { speech, save, close, date, today, open, todayRows, setDate, busy, setError, day, showSwaps } =
-    useApp()
+  const {
+    speech,
+    save,
+    close,
+    date,
+    today,
+    open,
+    entries,
+    todayRows,
+    setDate,
+    busy,
+    setError,
+    day,
+    showSwaps,
+  } = useApp()
+  const personal = benchmarksOf(entries).map((b) => b.name)
   const { state, start, stop } = speech
   const [input, change] = useState("")
   const [retry, setRetry] = useState(false)
@@ -491,7 +542,7 @@ export function VoicePanel() {
   const [receipt, confirm] = useState("")
   const active = state.status === "listening" || state.status === "processing"
   const action = (value: string) => {
-    const parsed = interpret(value, date, rows, today)
+    const parsed = interpret(value, date, rows, today, Date.now(), personal)
     const up = nextUp(day, rows)
     if (parsed.context && last && up && !similar(last.name, up.next.name))
       parsed.review = "计划下一项是" + up.next.name + "，请确认继续" + last.name
@@ -499,7 +550,7 @@ export function VoicePanel() {
   }
   const occupied = (value: string) => {
     if (!day || !/(?:被占|占着|有人|没空|用不了|占用)/.test(value)) return
-    const name = value.match(exerciseNames())?.[0]
+    const name = value.match(exerciseNames(personal))?.[0]
     return name ? day.exercises.find((e) => similar(e.name, name)) : nextUp(day, rows)?.next
   }
   const result = action(input)

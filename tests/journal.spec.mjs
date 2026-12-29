@@ -1,5 +1,6 @@
 import "../scripts/sites-env.mjs"
 import { test as base, expect } from "@playwright/test"
+import { createHash, randomUUID } from "node:crypto"
 import { readFile, mkdir } from "node:fs/promises"
 import { resolve, extname, sep } from "node:path"
 import sharp from "sharp"
@@ -1036,4 +1037,107 @@ test("copy failure shows selectable text and permits a manual estimate paste", a
   await button(panel, "关闭").click()
   await openTab(page, "饮食")
   await expect(page.locator(".meal-entry")).toHaveCount(0)
+})
+
+test("personal records open in one tap, reconcile prior weights, filter and restore on undo", async ({
+  page,
+  journal: worker,
+}, info) => {
+  const header = button(page, "个人纪录")
+  await expect(header).toBeInViewport({ ratio: 0.95 })
+  await header.click()
+  await expect(page.locator("#best-list")).toContainText("第一组负重训练")
+  await header.click()
+  const db = await worker.getD1Database("DB")
+  const owner = createHash("sha256").update("gymhack:synthetic-owner").digest("hex")
+  const date = (ago) => new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10)
+  const items = [
+    { name: "卧推", kg: 72.5, date: date(17) },
+    { name: "哑铃卧推", kg: 16.5, date: date(2), perHand: true },
+    { name: "辅助引体", kg: 27, date: date(3), assisted: true },
+    { name: "坐姿腿弯举", kg: 23.25, date: date(4) },
+    { name: "史密斯上斜卧推", kg: 62.5, date: date(5) },
+    { name: "宽距高位下拉", kg: 54, date: date(6) },
+    { name: "窄距高位下拉", kg: 47.5, date: date(7) },
+    { name: "固定器械练习架（左侧上肢）", kg: 15, date: date(8) },
+    { name: "腿举", kg: 177.5, date: date(402) },
+  ]
+  const save = (e) =>
+    db
+      .prepare("INSERT INTO entries(owner,id,rev,payload) VALUES (?,?,?,?)")
+      .bind(owner, e.id, Date.now() + "-" + randomUUID(), JSON.stringify({ created: Date.now(), ...e }))
+  await db.batch([
+    save({ id: "benchmarks", kind: "benchmarks", source: "Dot", date: date(2), items }),
+    ...[
+      [12, 70, 9],
+      [9, 75, 5],
+      [7, 67.5, 8],
+      [1, 77.5, 4],
+    ].map(([ago, kg, reps]) =>
+      save({
+        id: randomUUID(),
+        kind: "workout",
+        date: date(ago),
+        name: "平板卧推",
+        kg,
+        reps,
+        sets: 3,
+        unit: "次",
+      }),
+    ),
+  ])
+  await page.reload()
+  await expect(header).toContainText("9 个动作")
+  await expect(header).toBeInViewport({ ratio: 0.95 })
+  await frame(page, info, "record-home")
+  await header.click()
+  const rows = page.locator(".best-row")
+  await expect(rows).toHaveCount(9)
+  await expect(rows.first()).toContainText("77.5 kg × 4")
+  await expect(rows.nth(1)).toContainText("单只")
+  await expect(rows.nth(2)).toContainText("辅助越少越好")
+  await expect(rows.first()).toBeInViewport()
+  await frame(page, info, "records")
+  await rows.first().click()
+  const details = page.locator(".best-details")
+  await expect(details).toContainText("最佳组 77.5 kg × 4 次")
+  await expect(details).toContainText("Dot 旧纪录")
+  await expect(details).toContainText("预估 1RM")
+  await expect(details.locator("circle")).toHaveCount(5)
+  await frame(page, info, "record-curve")
+  await rows.nth(2).click()
+  await expect(details).toContainText("原表只记录了重量和日期")
+  await expect(details).not.toContainText("1RM")
+  await expect(details.locator("svg")).toHaveCount(0)
+  const search = page.getByLabel("搜索动作", { exact: true })
+  await search.fill("宽握")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText("宽距高位下拉")
+  await search.fill("找不到的项目")
+  await expect(page.locator("#best-list")).toContainText("没有匹配")
+  await button(page, "清空搜索").click()
+  await expect(rows).toHaveCount(9)
+  await rows.last().scrollIntoViewIfNeeded()
+  await expect(header).toBeInViewport()
+  await header.click()
+  await expect(header).toHaveAttribute("aria-expanded", "false")
+  await expect(button(page, "语音记录")).toBeInViewport()
+  await mockSpeech(page, "卧推八十五公斤两组六次")
+  await button(page, "语音记录").click()
+  await expect(page.getByText("已练 2 组")).toBeVisible()
+  await expect(page.locator(".workout-row")).toContainText("新高")
+  await header.click()
+  await expect(rows.first()).toContainText("85 kg × 6")
+  await button(page, "撤销").click()
+  await expect(rows.first()).toContainText("77.5 kg × 4")
+  await header.click()
+  await openTab(page, "健康")
+  await page.goto(origin + "/#records")
+  await expect(header).toHaveAttribute("aria-expanded", "true")
+  await expect(rows.first()).toBeInViewport()
+  await page.reload()
+  await expect(rows).toHaveCount(9)
+  await expect(rows.first()).toBeInViewport()
+  await header.click()
+  await expect(page).toHaveURL(/#today$/)
 })

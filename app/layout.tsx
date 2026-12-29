@@ -7,6 +7,7 @@ import "./ui.css"
 import "./goals.css"
 import "./shortcut.css"
 import "./focus.css"
+import "./bests.css"
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

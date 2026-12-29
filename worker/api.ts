@@ -1,3 +1,4 @@
+import { importBenchmarks } from "./benchmarks"
 import { manageShortcut, submitShortcut } from "./shortcut"
 import { readLimited } from "./request"
 import { accountFor } from "../lib/account"
@@ -12,7 +13,7 @@ import {
   sizeBytes,
 } from "../lib/model"
 
-type Services = Pick<Cloudflare.Env, "DB" | "BUCKET">
+type Services = Pick<Cloudflare.Env, "DB" | "BUCKET"> & { GYMHACK_RECORD_IMPORT?: string }
 type Stored = { seq: number; id: string; rev: string; payload: string }
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", Vary: "Cookie" }
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers })
@@ -69,7 +70,12 @@ async function write(request: Request, db: D1Database, owner: string) {
   const parsed = changeBatch.safeParse(JSON.parse(text))
   if (!parsed.success) return bad(422)
   const changes = parsed.data
-  if (changes.some((c) => c.data?.kind === "photo" || sizeBytes(JSON.stringify(c)) > maxChangeBytes))
+  if (
+    changes.some(
+      (c) =>
+        c.id === "benchmarks" || c.data?.kind === "photo" || sizeBytes(JSON.stringify(c)) > maxChangeBytes,
+    )
+  )
     return bad(422)
   if (new Set(changes.map((c) => c.id)).size !== changes.length) return bad(422)
   const args = changes.map(() => "?").join(",")
@@ -140,6 +146,10 @@ async function photo(request: Request, { DB: db, BUCKET: bucket }: Services, own
 export async function api(request: Request, services: Services, development = false): Promise<Response> {
   try {
     const url = new URL(request.url)
+    if (url.pathname === "/api/benchmarks/import") {
+      const result = await importBenchmarks(request, services.DB, services.GYMHACK_RECORD_IMPORT)
+      return "verified" in result ? reply({ verified: result.verified }) : bad(result.status)
+    }
     // Sites service requests have no visitor. This isolated writer authorizes
     // only via a paired phone key and never returns any journal data.
     if (url.pathname === "/api/shortcut/submit") return await submitShortcut(request, services.DB)

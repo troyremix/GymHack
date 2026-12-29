@@ -32,6 +32,18 @@ export const guides: Guide[] = [
     "上背贴凳，脚踩地面。让肘部略靠近身体，慢慢下放，向上推起时手腕保持中立。",
   ),
   g(
+    "史密斯卧推",
+    "胸部",
+    "史密斯机卧推|史密斯平板卧推|smith bench press",
+    "调好限位，先用轻重量确认杠杆路径。肩胛贴稳靠垫，前臂尽量竖直。",
+  ),
+  g(
+    "史密斯上斜卧推",
+    "胸部",
+    "上斜史密斯卧推|史密斯机上斜卧推|史密斯上斜推胸|smith incline press",
+    "调好靠背和保护限位，让杠杆下放时靠近上胸。双脚踩实，避免耸肩。",
+  ),
+  g(
     "窄距卧推",
     "手臂",
     "窄握卧推|close grip bench press",
@@ -40,13 +52,14 @@ export const guides: Guide[] = [
   g(
     "器械推胸",
     "胸部",
-    "坐姿推胸|固定器械推胸|推胸机|推胸|chest press",
+    "器械坐姿推胸|坐姿器械推胸|坐姿推胸|固定器械推胸|推胸机|推胸|chest press",
     "座位调至把手与胸部平齐。背部贴垫，肩膀远离耳朵，推起后慢慢收回。",
   ),
+  g("飞鸟", "胸部", "平板飞鸟|chest fly", "肘部保持微曲，肩胛稳定，在肩部舒适的范围内合拢再慢慢打开。"),
   g(
     "哑铃飞鸟",
     "胸部",
-    "平板飞鸟|飞鸟|dumbbell fly|chest fly",
+    "平板哑铃飞鸟|dumbbell fly",
     "肘关节保持微曲，双臂沿弧线打开至舒适位置。用胸肌发力合拢，不要过度拉伸肩部。",
   ),
   g(
@@ -132,8 +145,20 @@ export const guides: Guide[] = [
   g(
     "腿弯举",
     "腿部",
-    "俯卧腿弯举|坐姿腿弯举|leg curl",
+    "腿部弯举|leg curl",
     "调好膝盖与转轴位置，骨盆压稳。用大腿后侧拉动滚垫，回程缓慢，不要抬髋。",
+  ),
+  g(
+    "卧姿腿弯举",
+    "腿部",
+    "俯卧腿弯举|卧式腿弯举|lying leg curl",
+    "让膝盖对准器械轴心，髋部贴垫。缓慢屈膝收起脚跟，回放时控制住滚垫。",
+  ),
+  g(
+    "坐姿腿弯举",
+    "腿部",
+    "坐式腿弯举|seated leg curl",
+    "让膝盖对准器械轴心，固定大腿，腰背贴垫。把脚跟往下拉，再缓慢回位。",
   ),
   g(
     "提踵",
@@ -174,6 +199,12 @@ export const guides: Guide[] = [
     true,
   ),
   g(
+    "辅助引体",
+    "背部",
+    "辅助引体向上|器械辅助引体向上|器械辅助引体|辅助式引体向上|助力引体向上|助力引体|assisted pull up|assisted pull-up",
+    "记录器械提供的辅助重量。沉肩后上拉，控制下降，在动作稳定后逐步减少辅助。",
+  ),
+  g(
     "反手引体向上",
     "背部",
     "反手引体|chin up|chin-up",
@@ -183,8 +214,20 @@ export const guides: Guide[] = [
   g(
     "高位下拉",
     "背部",
-    "宽距高位下拉|高位拉背|窄距下拉|拉背|lat pulldown|lat pull down",
+    "高位拉背|拉背|lat pulldown|lat pull down",
     "固定大腿，胸口略抬。肘部向下靠近肋骨，把手拉向上胸，回程别耸肩或甩腰。",
+  ),
+  g(
+    "宽距高位下拉",
+    "背部",
+    "宽握高位下拉|宽握距高位下拉|宽距下拉|宽握下拉|wide grip lat pulldown",
+    "握距略宽于肩，稳定躯干。向下收肘至上胸附近，回程控制伸展。",
+  ),
+  g(
+    "窄距高位下拉",
+    "背部",
+    "窄握高位下拉|窄握距高位下拉|窄距下拉|窄握下拉|对握高位下拉|close grip lat pulldown",
+    "握把靠近身体中线，肘部向下靠近躯干。避免大幅后仰借力。",
   ),
   g(
     "直臂下压",
@@ -221,6 +264,12 @@ export const guides: Guide[] = [
     "肩部",
     "杠铃推举|站姿推举|站姿杠铃推举|肩推|推肩|军姿推举|overhead press|military press|ohp",
     "手腕在肘部上方，收紧腹部和臀部。向头顶推起，让头自然回到双臂之间，避免过度挺腰。",
+  ),
+  g(
+    "器械推肩",
+    "肩部",
+    "器械肩推|固定器械推肩|坐姿器械推肩|器械坐姿推肩|推肩机|machine shoulder press",
+    "调好座椅，使把手起始位置在肩部附近。背部贴垫，推起时避免耸肩。",
   ),
   g(
     "哑铃推肩",
@@ -309,12 +358,26 @@ export function guideFor(name: string): Guide | undefined {
   return dict.get(normalize(name.replace(/^(?:自重|负重|徒手)/, "")))
 }
 export const canonical = (name: string) => guideFor(name)?.name || name.trim()
-export function similar(a: string, b: string) {
-  return normalize(canonical(a)) === normalize(canonical(b))
+export const exerciseKey = (name: string) => {
+  const key = canonical(name.normalize("NFKC").trim()).toLowerCase()
+  return key.replace(/[\s_-]/g, "") || key
 }
-const names = guides.flatMap((g) => g.aliases).sort((a, b) => b.length - a.length)
-export const exerciseNames = () =>
-  new RegExp(
-    names.map((a) => (/^[a-z]/.test(a) ? `\\b${a.replaceAll(" ", "\\s*")}s?\\b` : a)).join("|"),
+export function similar(a: string, b: string) {
+  return exerciseKey(a) === exerciseKey(b)
+}
+export const assistedLift = (name: string) => canonical(name) === "辅助引体"
+const aliases = guides.flatMap((g) => g.aliases)
+const literal = (a: string) => a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+export function exerciseNames(personal: string[] = []) {
+  const names = [...new Set([...aliases, ...personal.filter((s) => s.trim().length >= 2)])]
+  return new RegExp(
+    names
+      .sort((a, b) => b.length - a.length)
+      .map((a) => {
+        const escaped = literal(a)
+        return /^[a-z]/i.test(a) ? "\\b" + escaped.replaceAll(" ", "\\s*") + "s?\\b" : escaped
+      })
+      .join("|"),
     "gi",
   )
+}

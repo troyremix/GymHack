@@ -387,3 +387,116 @@ test("paired phone → relay → private production writer recalculates once, pr
   assert.equal((await send(newKey, { bodyMass: 85, bodyMassDate: today })).status, 401)
   assert.deepEqual(await entries(), after)
 })
+
+test("private snapshot import is body-bound, owner-bound and immutable across retries", async (t) => {
+  const user = "sample-visitor"
+  const hash = (s) => createHash("sha256").update(s).digest("hex")
+  const owner = hash("gymhack:" + user)
+  const items = [
+    { name: "辅助引体", kg: 47, date: "2024-06-11", assisted: true },
+    { name: "测试哑铃", kg: 9.25, date: "2024-06-12", perHand: true },
+  ]
+  const body = JSON.stringify({ nonce: "a".repeat(64), items })
+  const grant = { owner, digest: hash(body), expires: Date.now() + 600000 }
+  const mf = await createWorker({ GYMHACK_RECORD_IMPORT: JSON.stringify(grant) })
+  t.after(() => mf.dispose())
+  const origin = "https://fitness-test.example"
+  const post = (text = body, headers = {}) =>
+    mf.dispatchFetch(origin + "/api/benchmarks/import", {
+      headers: { "Content-Type": "application/json", ...headers },
+      method: "POST",
+      body: text,
+    })
+  const journal = (name = user, changes, after = 0) =>
+    mf.dispatchFetch(origin + "/api/entries?after=" + after, {
+      headers: {
+        "oai-authenticated-user-id": name,
+        "X-GymHack-Account": hash("gymhack:" + name),
+        "Content-Type": "application/json",
+      },
+      method: changes ? "POST" : "GET",
+      body: changes ? JSON.stringify(changes) : undefined,
+    })
+  const rev = () => Date.now() + "-" + randomUUID()
+  assert.equal((await post()).status, 409)
+  const record = {
+    id: randomUUID(),
+    kind: "workout",
+    created: Date.now(),
+    date: "2024-06-10",
+    name: "测试训练",
+    kg: 14,
+    sets: 2,
+    reps: 6,
+    unit: "次",
+  }
+  const seed = await journal(user, [{ id: record.id, rev: rev(), data: record }])
+  const cursor = (await seed.json()).confirmed[0].seq
+  assert.equal((await post(body + " ")).status, 403)
+  assert.equal((await post(body, { "oai-authenticated-user-id": user })).status, 404)
+  assert.equal((await post(body, { origin })).status, 404)
+  assert.equal((await post("z".repeat(66000))).status, 413)
+  assert.equal((await post(body, { "Content-Type": "text/plain" })).status, 404)
+  assert.equal((await mf.dispatchFetch(origin + "/api/benchmarks/import")).status, 404)
+  assert.deepEqual((await (await journal(user, undefined, cursor)).json()).changes, [])
+  for (const result of await Promise.all([post(), post()])) {
+    assert.equal(result.status, 200)
+    assert.match(result.headers.get("Cache-Control"), /no-store/)
+    assert.deepEqual(await result.json(), { verified: 2 })
+  }
+  const { changes } = await (await journal(user, undefined, cursor)).json()
+  assert.equal(changes.length, 1)
+  const imported = changes[0]
+  assert.equal(imported.id, "benchmarks")
+  assert.equal(imported.data.source, "Dot")
+  assert.deepEqual(imported.data.items, items)
+  assert.ok(!JSON.stringify(imported).includes("nonce"))
+  assert.deepEqual((await (await journal("second-visitor")).json()).changes, [])
+  assert.equal((await post()).status, 200)
+  for (const data of [null, { ...imported.data, items: items.slice(0, 1) }]) {
+    assert.equal((await journal(user, [{ id: "benchmarks", rev: rev(), data }])).status, 422)
+  }
+  assert.deepEqual((await (await journal(user, undefined, imported.seq)).json()).changes, [])
+  assert.equal((await (await journal()).json()).changes.length, 2)
+})
+test("snapshot import stays disabled without its grant and rejects unsafe or duplicate entries", async () => {
+  const hash = (s) => createHash("sha256").update(s).digest("hex")
+  const sample = { name: "卧推", kg: 20, date: "2024-03-13" }
+  for (const [mode, items, status] of [
+    ["disabled", [sample], 404],
+    ["expired", [sample], 404],
+    ["aliases", [sample, { ...sample, name: "杠铃卧推" }], 422],
+    ["future", [{ ...sample, date: "2999-01-01" }], 422],
+    ["direction", [{ ...sample, assisted: true }], 422],
+    ["mixed", [sample], 409],
+    ["existing", [sample], 409],
+  ]) {
+    const body = JSON.stringify({ nonce: "0".repeat(64), items })
+    const owner = hash("sample-owner")
+    const secret = JSON.stringify({
+      owner,
+      expires: Date.now() + (mode === "expired" ? -1000 : 600000),
+      digest: hash(body),
+    })
+    const mf = await createWorker(mode === "disabled" ? {} : { GYMHACK_RECORD_IMPORT: secret })
+    try {
+      const db = await mf.getD1Database("DB")
+      const add = (key, id) =>
+        db
+          .prepare("INSERT INTO entries(owner,id,rev,payload) VALUES(?,?,?,?)")
+          .bind(key, id, Date.now() + "-" + randomUUID(), "null")
+          .run()
+      await add(owner, mode === "existing" ? "benchmarks" : "test")
+      if (mode === "mixed") await add(hash("other"), "test")
+      const result = await mf.dispatchFetch("https://fitness-test.example/api/benchmarks/import", {
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+        body,
+      })
+      assert.equal(result.status, status, mode)
+      assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM entries WHERE payload<>'null'").first()).n, 0)
+    } finally {
+      await mf.dispose()
+    }
+  }
+})

@@ -382,7 +382,7 @@ export default function GymHack({ account }: { account: string }) {
         setTab("health")
         setSheet({ kind: "healthImport", fragment })
       } else if (tabs.find((t) => "#" + t.id === location.hash)) setTab(location.hash.slice(1) as Tab)
-      else if (!location.hash) setTab("today")
+      else if (!location.hash || location.hash === "#records") setTab("today")
     }
     roll()
     navigate()

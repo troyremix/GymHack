@@ -1,4 +1,4 @@
-import { canonical, exerciseNames, guideFor } from "./exercises"
+import { assistedLift, canonical, exerciseKey, exerciseNames, guideFor } from "./exercises"
 import { kilograms, numbers } from "./numerals"
 import { dayKey, pretty, shift } from "./date"
 import { makeWorkout, type SetInput, type Workout } from "./model"
@@ -22,11 +22,16 @@ export function groupSets(workouts: Workout[]) {
   const groups = new Map<string, { name: string; sets: number; max: number | null; entries: Workout[] }>()
   for (const w of workouts) {
     const name = canonical(w.name)
-    const g = groups.get(name) || { name, sets: 0, max: null, entries: [] as Workout[] }
+    const key = exerciseKey(name)
+    const g = groups.get(key) || { name, sets: 0, max: null, entries: [] as Workout[] }
     g.sets += w.sets
-    if (w.kg !== null) g.max = Math.max(g.max ?? 0, w.kg)
+    if (!w.warmup && w.unit === "次" && w.kg !== null) {
+      const assisted = assistedLift(name)
+      if (g.max === null || g.max === 0) g.max = w.kg
+      else if (w.kg > 0) g.max = assisted ? Math.min(g.max, w.kg) : Math.max(g.max, w.kg)
+    }
     g.entries.push(w)
-    groups.set(name, g)
+    groups.set(key, g)
   }
   return [...groups.values()]
 }
@@ -184,7 +189,13 @@ function cleanPrefix(s: string) {
     .replace(/^[\s:，。、,]+|[\s:，。、,]+$/g, "")
     .trim()
 }
-export function parseWorkout(raw: string, chosen = dayKey(), last?: SetInput, now = dayKey()): SpeechResult {
+export function parseWorkout(
+  raw: string,
+  chosen = dayKey(),
+  last?: SetInput,
+  now = dayKey(),
+  personal: string[] = [],
+): SpeechResult {
   const input = raw
     .normalize("NFKC")
     .trim()
@@ -230,7 +241,7 @@ export function parseWorkout(raw: string, chosen = dayKey(), last?: SetInput, no
     )
       ? "请先核对动作、日期和重量"
       : ""
-  const matches = [...stripped.matchAll(exerciseNames())]
+  const matches = [...stripped.matchAll(exerciseNames(personal))]
   const parts: { name: string; content: string }[] = []
   if (matches.length) {
     matches.forEach((match, i) => {
