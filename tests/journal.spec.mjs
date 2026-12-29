@@ -935,3 +935,105 @@ test("settings verifies the running build, retries and refreshes only on request
   await expect(latest).toBeInViewport()
   await expect(page).toHaveURL(origin + "/")
 })
+
+test("Chinese dishes, editable portions and a private ChatGPT handoff keep one save step", async ({
+  page,
+}, info) => {
+  const outbound = []
+  page.on("request", (r) => {
+    if (new URL(r.url()).origin !== origin || r.method() === "POST") outbound.push(new URL(r.url()).pathname)
+  })
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (value) => {
+          window.mealQuestion = value
+        },
+      },
+    })
+  })
+  await button(page, "记饮食").click()
+  const panel = dialog(page)
+  const text = panel.getByRole("textbox").first()
+  const paste = async (value) =>
+    text.evaluate((el, raw) => {
+      const event = new Event("paste", { cancelable: true, bubbles: true })
+      Object.defineProperty(event, "clipboardData", { value: { getData: () => raw } })
+      el.dispatchEvent(event)
+    }, value)
+  const save = button(panel, "保存记录")
+  const beef = panel.getByLabel("小炒黄牛肉克数", { exact: true })
+  await text.fill("小炒黄牛肉，鸡肉")
+  await expect(beef).toHaveValue("200")
+  await expect(panel.getByLabel("熟鸡肉（去皮）克数")).toHaveValue("100")
+  await expect(panel.locator(".sum-line")).toContainText("551 千卡")
+  await expect(panel.locator(".sum-line")).toContainText("蛋白质 62.9 g")
+  await expect(panel.getByText("复制提问给 ChatGPT")).toHaveCount(0)
+  await expect(save).toBeEnabled()
+  await frame(page, info, "dishes")
+  await text.fill("半盘香菜爆炒黄牛肉，鸡肉150克")
+  await expect(panel.getByText(/参考.*黄牛肉/)).toBeVisible()
+  await expect(panel.getByLabel("香菜爆炒黄牛肉克数")).toHaveValue("100")
+  await text.fill("半盘小炒黄牛肉，半份阿婆私房菜")
+  await beef.fill("80")
+  await expect(save).toBeDisabled()
+  await button(panel, "复制提问给 ChatGPT").click()
+  await expect(panel.getByRole("link", { name: /打开 ChatGPT/ })).toHaveAttribute(
+    "href",
+    "https://chatgpt.com/",
+  )
+  const copied = await page.evaluate(() => window.mealQuestion)
+  expect(copied).toContain("半份阿婆私房菜")
+  expect(copied).not.toContain("小炒黄牛肉")
+  await panel.locator(".missing-food").scrollIntoViewIfNeeded()
+  await frame(page, info, "meal-copy")
+  await paste("GH|坏格式|200g|0|22|25|18|3")
+  await expect(panel.getByText(/营养明细不完整/)).toBeVisible()
+  await expect(beef).toHaveValue("80")
+  await expect(save).toBeDisabled()
+  await paste("GH|小炒黄牛肉|200g|350|22|25|18|3")
+  await expect(panel.getByText(/避免重复记录/)).toBeVisible()
+  await paste("GH|阿婆私房菜|200g|350|22|25|18|3")
+  await expect(beef).toHaveValue("80")
+  await expect(panel.getByLabel("阿婆私房菜克数")).toHaveValue("200")
+  await expect(panel.locator(".sum-line")).toContainText("494 千卡")
+  await expect(panel.getByText(/未计入/)).toHaveCount(0)
+  await expect(text).toHaveValue("")
+  await expect(save).toBeEnabled()
+  expect(outbound).toEqual([])
+  await save.click()
+  await expect(panel).toHaveCount(0)
+  await openTab(page, "饮食")
+  await expect(page.locator(".meal-entry")).toHaveCount(2)
+  await page.reload()
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+  await button(page, "记饮食").click()
+  await text.fill("半份阿婆私房菜")
+  await expect(panel.locator(".sum-line")).toContainText("350 千卡")
+  await text.fill("100克阿婆私房菜")
+  await expect(panel.locator(".sum-line")).toContainText("175 千卡")
+  await expect(panel.getByText(/未计入/)).toHaveCount(0)
+  await text.fill("一瓶无糖可乐")
+  await expect(panel.locator(".sum-line")).toContainText("0 千卡")
+  await save.click()
+  await expect(panel).toHaveCount(0)
+})
+
+test("copy failure shows selectable text and permits a manual estimate paste", async ({ page }) => {
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }),
+  )
+  await button(page, "记饮食").click()
+  const panel = dialog(page)
+  const text = panel.getByRole("textbox").first()
+  await text.fill("阿婆私房菜")
+  await button(panel, "复制提问给 ChatGPT").click()
+  await expect(panel.getByLabel("长按复制提问")).toHaveValue(/阿婆私房菜/)
+  await text.fill("GH|阿婆私房菜|200g|350|22|25|18|3")
+  await expect(panel.locator(".sum-line")).toContainText("350 千卡")
+  await expect(button(panel, "保存记录")).toBeEnabled()
+  await button(panel, "关闭").click()
+  await openTab(page, "饮食")
+  await expect(page.locator(".meal-entry")).toHaveCount(0)
+})

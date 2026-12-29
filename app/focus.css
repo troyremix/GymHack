@@ -21,6 +21,31 @@
   font-size: 0.82rem;
   line-height: 1.4;
 }
+.missing-food {
+  overflow-wrap: anywhere;
+}
+.missing-food > .text-btn {
+  align-self: flex-start;
+  text-align: left;
+  min-height: 42px;
+}
+.missing-food .copy-meal {
+  color: #3f5b2c;
+}
+.missing-food > small {
+  line-height: 1.55;
+}
+.missing-food a,
+.food-sources {
+  color: #3f5b2c;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.missing-food textarea {
+  width: 100%;
+  font-size: 1rem;
+}
 .label-edit {
   padding: 12px;
   background: var(--soft);

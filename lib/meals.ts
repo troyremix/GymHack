@@ -107,7 +107,8 @@ export function understandMeal(
     const marker = ref.match(/一样|相同|照旧|一样的|老样子/)
     const reference = marker ? ref.slice(0, marker.index) : ref
     const isDay = /^(?:昨天|昨日|前天|昨早|昨晚|上次|上回)/.test(reference)
-    if (!marker && !isDay && !/^(?:照旧|复制|跟|和)/.test(head)) return { ...parseFood(s, history), meal }
+    if (!marker && !isDay && !/^(?:照旧|复制|跟|和(?!牛|风))/.test(head))
+      return { ...parseFood(s, history), meal }
     const sourceMeal = reference.match(mealRE)
     const src = sourceMeal
       ? meals[sourceMeal[0]]

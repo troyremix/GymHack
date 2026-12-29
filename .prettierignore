@@ -6,6 +6,7 @@ node_modules/
 dist/
 drizzle/
 lib/food-table.ts
+lib/tw-foods.json
 next-env.d.ts
 cloudflare-env.d.ts
 outputs/

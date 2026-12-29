@@ -33,6 +33,8 @@ import {
 import { directions, goalNames, goalsForDay, nutrients, type Goals } from "../lib/targets"
 import {
   calculate,
+  canEstimate,
+  estimatedServing,
   mealPreview,
   remainingKcal,
   lookupFood,
@@ -41,6 +43,7 @@ import {
   serving,
   type Serving,
 } from "../lib/nutrition"
+import { estimateQuestion, readEstimates } from "../lib/meal-paste"
 import { suggestMeals, understandMeal } from "../lib/meals"
 import type { Patch } from "../lib/journal"
 import { pretty, round, shift, timeOf, validDay } from "../lib/date"
@@ -654,6 +657,7 @@ function PortionEditor({
           {f.estimated || item.guessed ? "约" : ""}
           {pretty(f.kcal, 0)} 千卡
         </small>
+        {item.food.basis && <small>参考{item.food.basis}</small>}
       </button>
       <div className="portion-input">
         <input
@@ -733,6 +737,44 @@ function Ideas({
     </div>
   )
 }
+function AskForEstimate({ missing }: { missing: string[] }) {
+  const [copy, change] = useState<"ready" | "copied" | "manual">("ready")
+  const prompt = estimateQuestion(missing)
+  const copyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt)
+      change("copied")
+    } catch {
+      change("manual")
+    }
+  }
+  return (
+    <>
+      <button type="button" className="text-btn copy-meal" onClick={copyPrompt}>
+        {copy === "copied" ? "已复制提问" : "复制提问给 ChatGPT"}
+      </button>
+      {copy === "manual" && (
+        <textarea
+          aria-label="长按复制提问"
+          readOnly
+          value={prompt}
+          rows={3}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      )}
+      {copy !== "ready" && (
+        <small role="status">
+          {copy === "manual" && "长按复制上面的文字。"}
+          <a href="https://chatgpt.com/" target="_blank" rel="noreferrer">
+            打开 ChatGPT ↗
+          </a>
+          ，粘贴发送，再把完整回复贴回「吃了什么」。
+        </small>
+      )}
+    </>
+  )
+}
+
 export function FoodPanel({
   suggest,
   initial,
@@ -783,8 +825,37 @@ export function FoodPanel({
       })
       .slice(0, 5)
   }, [entries])
-  const search = lookupFood(text)
+  const search = servings.length && !unknown.length ? [] : lookupFood(text)
+  function pasteEstimates(s: string) {
+    const result = readEstimates(s)
+    if (!result) return false
+    if (!result.items) {
+      setIssue(result.error)
+      return true
+    }
+    if (unknown.length && result.items.length !== unknown.length) {
+      setIssue("还有 " + unknown.length + " 项未识别，请只粘贴这些菜的完整明细。")
+      return true
+    }
+    const incoming = result.items
+    if (servings.some((s) => incoming.some((f) => f.name === s.food.name || s.food.names.includes(f.name)))) {
+      setIssue("明细里有已列出的菜，请先核对，避免重复记录。")
+      return true
+    }
+    const merged = [...servings, ...incoming.map((item, i) => estimatedServing(item, unknown[i]))]
+    changeServings(merged.map((item) => ({ ...item, picked: true })))
+    setText("")
+    unresolved([])
+    accept(false)
+    editLabel(-1)
+    fix(false)
+    setError("")
+    setIssue("")
+    setSource("粘贴的营养估算")
+    return true
+  }
   function parse(s: string, at = when) {
+    if (pasteEstimates(s)) return
     setText(s)
     editLabel(-1)
     setIssue("")
@@ -840,7 +911,12 @@ export function FoodPanel({
       setIssue("请检查各项份量")
       return
     }
-    if (!items.length || items.some((i) => !i.name || !(i.protein > 0 || i.fiber > 0 || i.kcal > 0))) {
+    // Zero-sugar drinks and water have a known serving but can legitimately
+    // contribute zero to every nutrient. Keep guarding empty manual entries.
+    if (
+      !items.length ||
+      items.some((i) => !i.name || (!quick && !entry && !(i.protein > 0 || i.fiber > 0 || i.kcal > 0)))
+    ) {
       setIssue("请填写食物名称和营养数据")
       return
     }
@@ -950,6 +1026,9 @@ export function FoodPanel({
                     ? "试试「跟昨天早餐一样，少一个鸡蛋」"
                     : "一个烧麦，一杯大杯星巴克高蛋白馥芮白"
                 }
+                onPaste={(e) => {
+                  if (pasteEstimates(e.clipboardData.getData("text/plain"))) e.preventDefault()
+                }}
                 onChange={(e) => parse(e.target.value)}
               />
             </label>
@@ -976,6 +1055,53 @@ export function FoodPanel({
                 ))}
               </div>
             )}
+            {!!unknown.length && (
+              <div className="soft-note warning missing-food">
+                <strong>未计入 · {unknown.join("、")}</strong>
+                {!fixUnknown && canEstimate(unknown) && (
+                  <AskForEstimate missing={unknown} key={unknown.join("|")} />
+                )}
+                {fixUnknown ? (
+                  <LabelEdit
+                    initial={{
+                      name: unknown[0]
+                        .replace(
+                          /^[0-9一二两三四五六七八九十半.]+[大小]?(?:千克|公斤|毫升|kg|ml|[个只盒份杯瓶包袋根盘碟碗块串片克斤两g])(?=.)/i,
+                          "",
+                        )
+                        .slice(0, 80),
+                      portion: "1份",
+                      protein: 0,
+                      kcal: 0,
+                      fiber: 0,
+                    }}
+                    apply={(item) => {
+                      changeServings((prev) => [...prev, { ...item, picked: true }])
+                      unresolved(unknown.slice(1))
+                      fix(false)
+                      accept(false)
+                    }}
+                    cancel={() => fix(false)}
+                  />
+                ) : (
+                  <button
+                    className="text-btn"
+                    onClick={() => {
+                      fix(true)
+                      editLabel(-1)
+                    }}
+                  >
+                    按标签补录「{unknown[0].slice(0, 16)}」
+                  </button>
+                )}
+                {!!servings.length && (
+                  <label className="checkbox">
+                    <input type="checkbox" checked={accepted} onChange={(e) => accept(e.target.checked)} />
+                    只保存已识别食物
+                  </label>
+                )}
+              </div>
+            )}
             {!!servings.length && (
               <div className="servings">
                 {source && <small>来自{source} · 可逐项调整</small>}
@@ -996,7 +1122,7 @@ export function FoodPanel({
                   />
                 ))}
                 <small>
-                  {items.some((i) => i.estimated) ? "份量和配方为估算。" : "可直接改份量。"}
+                  {items.some((i) => i.estimated) ? "份量和配方为估算，可改克数。" : "可直接改份量。"}
                   点食物名可按标签修改。
                 </small>
                 {naming ? (
@@ -1044,47 +1170,6 @@ export function FoodPanel({
                 )}
               </div>
             )}
-            {!!unknown.length && (
-              <div className="soft-note warning">
-                <strong>未计入 · {unknown.join("、")}</strong>可改上方文字，或按营养标签补录。
-                {fixUnknown ? (
-                  <LabelEdit
-                    initial={{
-                      name: unknown[0]
-                        .replace(/^[0-9一二两三四五六七八九十半.]+[个只盒份杯瓶包袋根]?(?=.)/, "")
-                        .slice(0, 80),
-                      portion: "1份",
-                      protein: 0,
-                      kcal: 0,
-                      fiber: 0,
-                    }}
-                    apply={(item) => {
-                      changeServings((prev) => [...prev, { ...item, picked: true }])
-                      unresolved(unknown.slice(1))
-                      fix(false)
-                      accept(false)
-                    }}
-                    cancel={() => fix(false)}
-                  />
-                ) : (
-                  <button
-                    className="text-btn"
-                    onClick={() => {
-                      fix(true)
-                      editLabel(-1)
-                    }}
-                  >
-                    补录「{unknown[0].slice(0, 20)}」
-                  </button>
-                )}
-                {!!servings.length && (
-                  <label className="checkbox">
-                    <input type="checkbox" checked={accepted} onChange={(e) => accept(e.target.checked)} />
-                    只保存已识别食物
-                  </label>
-                )}
-              </div>
-            )}
             {!!search.length && (
               <div className="stack tight">
                 <small className="subtle">{text ? "匹配食物" : "常用食物"}</small>
@@ -1117,7 +1202,12 @@ export function FoodPanel({
                 </div>
               </div>
             )}
-            <p className="subtle">按 USDA 数据及常见中餐、饮品配方估算。包装食品以标签为准。</p>
+            <p className="subtle">
+              本机识别，按常见做法估算。包装食品以标签为准。
+              <a className="food-sources" href="/food-sources.txt" target="_blank" rel="noreferrer">
+                数据来源
+              </a>
+            </p>
           </>
         ) : onlyProtein ? (
           <>

@@ -146,7 +146,7 @@ test("auto targets require their profile and correct calculation, manual goals r
   assert.ok(entrySchema.safeParse({ ...auto, goalMode: "manual", kcal: 2000 }).success)
 })
 test("USDA macros, partial older logs and changing the meal date do not create phantom calories", () => {
-  assert.equal(foods.length, 149)
+  assert.equal(foods.length, 255)
   assert.ok(foods.every((f) => f.carbs >= 0 && f.carbs <= 100 && f.fat >= 0 && f.fat <= 100))
   const items = parseFood("2个鸡蛋，150克鸡胸肉，一碗米饭，半根香蕉").items.map(calculate)
   const meal = totals(items)

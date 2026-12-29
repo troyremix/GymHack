@@ -80,6 +80,10 @@
 
 ### 饮食与补剂
 
+- 在「记饮食」里输入或听写「小炒黄牛肉，鸡肉」。默认按一人份小炒黄牛肉 200 克和去皮熟鸡肉 100 克计。分着吃时可以写「半盘小炒黄牛肉，鸡肉一百五十克，一小碗米饭」。生重、带皮、部位不同的肉建议写明「150 克生鸡胸肉」「100 克带皮鸡肉」等。克数以自己吃下的可食部分为准。
+- 优先沿用已保存的自定义数据。食材和已知菜名直接匹配，本机还可以根据主料、做法和菜名找相似的菜。推测时会显示「参考…」。默认份量、配方、少油和多油都是粗估，可改克数或点菜名改营养值。遇到拼盘、汤汁、共享菜、外卖或特殊配方时请特别核对。
+- 遇到陌生菜，在「未计入」点「复制提问给 ChatGPT」，只会复制未认出的文字和格式要求。自己把提问粘贴到 ChatGPT 发送，再把完整回复贴回同一个「吃了什么」输入框。已认出的条目和调整过的份量会保留。确认后点「保存记录」，下次输入相同菜名可以复用。也可以直接按包装标签补录。
+- 本机识别无需 API。手动问 ChatGPT 可用现有账号，[ChatGPT 订阅与 API 用量分别计费](https://help.openai.com/en/articles/8156019-how-can-i-move-my-chatgpt-subscription-to-the-api)。应用不会向外部识别服务发送食物文字、个人目标、照片和健康数据。自行粘贴发送时请检查内容。
 - 「一个烧麦，一杯大杯星巴克高蛋白馥芮白」按 50 克糯米烧麦和 473 毫升大杯饮品起算。可在原处改克数或毫升数，点名称按整份包装标签修改。未识别的项目可单独补录，已保存的自定食物会用于下次同名匹配。
 - 试试「早餐和昨天一样，少一个鸡蛋」「晚饭跟中午一样，饭减半，加个蛋」。上餐没有食材明细时会提示核对。也可选「存为常用餐」，下次点餐名或输入「还是老样子的健身餐」。确认后才会新增记录，源餐保留。
 - 点剩余热量下的「还能吃什么」或蛋白质、纤维的差额，在剩余热量内找组合。选择后还能调整份量。忌口随确认记录保存，只用于建议，无法识别隐含配料、过敏原或交叉污染。
@@ -146,7 +150,9 @@ npm run test:ui
 - [Mifflin 等人的静息能量消耗公式](https://doi.org/10.1093/ajcn/51.2.241) 和 [ISSN 关于饮食与身体成分的立场文件](https://doi.org/10.1186/s12970-017-0174-y)。
 - [运动人群蛋白质摄入综述](https://doi.org/10.1186/s12970-017-0177-8) 和 [阻力训练与蛋白质补充的系统分析](https://doi.org/10.1136/bjsports-2017-097608)。
 - [加拿大卫生部宏量营养素参考值及膳食纤维依据](https://www.canada.ca/en/health-canada/services/food-nutrition/healthy-eating/dietary-reference-intakes/tables/reference-values-macronutrients.html) 和 [WHO 健康饮食建议](https://www.who.int/news-room/fact-sheets/detail/healthy-diet)。
-- 食物数据来自 [USDA FoodData Central · SR Legacy](https://fdc.nal.usda.gov/download-datasets/)。`lib/food-table.ts` 保留 149 项食物的 FDC 编号和每 100 克的营养数据。中文别名和常见份量为应用内的估算。
+- 食物数据来自 [USDA FoodData Central · SR Legacy](https://fdc.nal.usda.gov/download-datasets/)。`lib/food-table.ts` 保留 255 项食物的 FDC 编号和每 100 克的营养数据。中文别名和常见份量为应用内的估算。
+- 衛生福利部食品藥物管理署 2026 [食品營養成分資料集](https://data.gov.tw/dataset/8543)（2026-10-05）。此開放資料依[政府資料開放授權條款](https://data.gov.tw/license) (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。GymHack 选取 604 个样品，保留样品编号并转换为简体字，另加部分俗名和常见份量。见 [数据来源和缺失值说明](public/food-sources.txt)。
+- `lib/dish-samples.ts` 按菜肴类别手工估计常见配方和一人份重量。每 100 克的热量用蛋白质、总碳水、脂肪各按 4、4、9 千卡/克推算。`lib/cuisine.ts` 在本机用加权余弦相似度选出三个邻近菜名，按类别加权投票。没有可靠线索时提示未计入。样品成分、餐厅配方和实际摄入有差异。
 - `lib/local-foods.ts` 单列中餐及饮品的参考配方。糯米烧麦的热量和主要营养素参考 [安井糯米烧麦每 100 克资料](https://www.fatsecret.cn/热量营养/安井/糯米烧麦/100克)，单个份量和纤维为估计。星巴克高蛋白馥芮白大杯参考[第三方饮品资料](https://www.nckfhsm.com/products/gao-dan-bai-fu-rui-bai-pro)，约 250 千卡、20 克蛋白质，缺少可靠数值的碳水和脂肪留空。不同杯型按容量比例粗估。[星巴克中国高蛋白拿铁介绍](https://www.starbucks.com.cn/about/news/starbucks-high-protein-latte-pro/)仅供了解系列信息。门店配方、冰量和包装标签优先。
 - [Apple 关于共享和导出健康数据的说明](https://support.apple.com/zh-cn/guide/iphone/iph5ede58c3d/ios)
 - [WebKit 的 Safari 语音识别说明](https://webkit.org/blog/11648/new-webkit-features-in-safari-14-1/)

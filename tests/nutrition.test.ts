@@ -41,7 +41,13 @@ test("cooked vs raw; amount varies by common measure; labels preserve uncertaint
   assert.match(calculate(p.items[2]).portion, /约64g/)
   assert.notEqual(calculate(p.items[0]).kcal, calculate(parseFood("150克熟鸡胸肉").items[0]).kcal)
   assert.match(calculate(parseFood("米饭").items[0]).portion, /约150g/)
-  assert.deepEqual(parseFood("羊肉泡馍一碗，鸡蛋").unknown, ["羊肉泡馍一碗"])
+  const soup = parseFood("羊肉泡馍一碗，鸡蛋")
+  assert.deepEqual(soup.unknown, [])
+  assert.deepEqual(
+    soup.items.map((i) => i.g),
+    [480, 50],
+  )
+  assert.deepEqual(parseFood("未知私房餐一碗，鸡蛋").unknown, ["未知私房餐一碗"])
   assert.equal(parseFood("三文鱼150克").items[0].food.id, 175168)
   assert.equal(parseFood("0克鸡肉，鸡蛋0g").items.length, 0)
 })
