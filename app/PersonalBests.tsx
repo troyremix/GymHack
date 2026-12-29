@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { ChevronDown, Search, X } from "lucide-react"
 import { matchesBest, personalBests, type PersonalBest } from "../lib/bests"
 import { fullDate, pretty, rangeDays } from "../lib/date"
-import { Sparkline, useApp } from "./shared"
+import { useApp } from "./shared"
 
 function WeightCurve({ record }: { record: PersonalBest }) {
   const { days, peak, assisted } = record
@@ -159,24 +159,24 @@ export function PersonalBests() {
       ref={section}
       aria-label="各动作历史纪录"
     >
-      <button
-        type="button"
-        aria-label="个人纪录"
-        className="best-head"
-        aria-expanded={open}
-        aria-controls="best-list"
-        aria-describedby={!open && featured ? "best-count best-feature" : "best-count"}
-        onClick={toggle}
-      >
-        <span className="equipment award" aria-hidden="true" />
-        <span className="best-title">
-          <strong>个人纪录</strong>
-          <span id="best-count" className="best-count">
-            {records.length ? records.length + " 个动作" : "各动作最大重量"}
+      <div className="best-bar">
+        <button
+          type="button"
+          aria-label="个人纪录"
+          className="best-head"
+          aria-expanded={open}
+          aria-controls="best-list"
+          aria-describedby={!open && featured ? "best-count best-feature" : "best-count"}
+          onClick={toggle}
+        >
+          <span className="equipment award" aria-hidden="true" />
+          <span className="best-title">
+            <strong>个人纪录</strong>
+            <span id="best-count" className="best-count">
+              {records.length ? records.length + " 个动作" : "各动作最大重量"}
+            </span>
           </span>
-        </span>
-        {featured && !open && (
-          <>
+          {featured && !open && (
             <span className="best-feature" id="best-feature">
               <span title={featured.name}>{featured.name}</span>
               <b>
@@ -184,17 +184,13 @@ export function PersonalBests() {
                 <small>kg{featured.assisted ? " 辅助" : featured.perHand ? " 单只" : ""}</small>
               </b>
             </span>
-            <Sparkline
-              className="best-spark"
-              data={featured.days.slice(-30).map((day) => ({ date: day.date, value: day.kg }))}
-            />
-          </>
-        )}
-        <span className="best-toggle">
-          {open ? "收起" : !featured ? "展开" : null}
-          <ChevronDown size={17} className={open ? "rotated" : ""} />
-        </span>
-      </button>
+          )}
+          <span className="best-toggle">
+            {open ? "收起" : !featured ? "展开" : null}
+            <ChevronDown size={17} className={open ? "rotated" : ""} />
+          </span>
+        </button>
+      </div>
       <div id="best-list" hidden={!open}>
         {open &&
           (records.length ? (

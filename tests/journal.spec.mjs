@@ -27,7 +27,7 @@ const dialog = (page) => page.getByRole("dialog")
 async function frame(page, info, name) {
   await page.evaluate(() => document.fonts.ready)
   await mkdir("outputs/ui", { recursive: true })
-  await page.screenshot({
+  const screenshot = await page.screenshot({
     path: "outputs/ui/" + info.project.name + "-" + name + ".png",
     animations: "disabled",
   })
@@ -42,6 +42,7 @@ async function frame(page, info, name) {
   })
   expect(overflow.page).toBeLessThanOrEqual(1)
   expect(Math.max(0, ...overflow.panel), name + " dialog overflow").toBeLessThanOrEqual(1)
+  return screenshot
 }
 const openTab = async (page, name) => {
   await page.getByRole("navigation").getByRole("button", { name, exact: true }).click()
@@ -1099,6 +1100,16 @@ test("personal records open in one tap, reconcile prior weights, filter and rest
   await expect(header).toContainText("9 个动作")
   await expect(header).toBeInViewport({ ratio: 0.95 })
   await frame(page, info, "record-home")
+  const name = header.locator(".best-feature > span")
+  const weight = header.locator(".best-feature b")
+  await expect(name).toHaveText("卧推")
+  await expect(weight).toContainText("77.5 kg")
+  const label = await name.boundingBox()
+  const value = await weight.boundingBox()
+  const gap = value.x - (label.x + label.width)
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThanOrEqual(16)
+  expect(Math.abs(label.y + label.height / 2 - (value.y + value.height / 2))).toBeLessThan(6)
   await header.click()
   const rows = page.locator(".best-row")
   await expect(rows).toHaveCount(9)
@@ -1107,6 +1118,7 @@ test("personal records open in one tap, reconcile prior weights, filter and rest
   await expect(rows.nth(2)).toContainText("辅助越少越好")
   await expect(rows.first()).toBeInViewport()
   await frame(page, info, "records")
+  const opened = await header.boundingBox()
   await rows.first().click()
   const details = page.locator(".best-details")
   await expect(details).toContainText("最佳组 77.5 kg × 4 次")
@@ -1126,6 +1138,27 @@ test("personal records open in one tap, reconcile prior weights, filter and rest
   await expect(page.locator("#best-list")).toContainText("没有匹配")
   await button(page, "清空搜索").click()
   await expect(rows).toHaveCount(9)
+  // Force the header to stick even when all nine rows fit on a tall screen.
+  await page
+    .locator(".personal-bests")
+    .evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top + 120))
+  await expect(header).toBeInViewport({ ratio: 0.99 })
+  const pinned = await frame(page, info, "records-sticky")
+  const box = await header.boundingBox()
+  expect(box.y).toBeLessThanOrEqual(opened.y + 1)
+  // Both rounded corners must mask the list's scrolling side borders and paper.
+  const { data, info: image } = await sharp(pinned).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const pixel = (x, y) => {
+    const offset = (y * image.width + x) * image.channels
+    return data.subarray(offset, offset + image.channels)
+  }
+  const left = Math.round(box.x)
+  const right = Math.round(box.x + box.width) - 1
+  const y = Math.round(box.y) + 2
+  for (let i = 0; i < 3; i++) {
+    expect(pixel(left + i, y)).toEqual(pixel(left - 6, y))
+    expect(pixel(right - i, y)).toEqual(pixel(right + 6, y))
+  }
   await rows.last().scrollIntoViewIfNeeded()
   await expect(header).toBeInViewport()
   await header.click()
@@ -1239,7 +1272,7 @@ test("alpine dashboard keeps plan progress, real records and daily targets in re
   await expect(page.locator(".hero-report")).toContainText("7 / 16 组")
   await expect(page.locator(".set-track .filled")).toHaveCount(7)
   await expect(header).toContainText("82.5 kg")
-  await expect(header.locator(".best-spark")).toHaveCount(1)
+  await expect(header.locator(".best-spark")).toHaveCount(0)
   const next = button(page, "记录下一组 坐姿划船")
   await expect(next).toContainText("60 kg × 10")
   const calories = page.locator(".summary-meter.kcal")

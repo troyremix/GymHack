@@ -9,19 +9,37 @@
   --best-pad: clamp(12px, 4vw, 22px);
 }
 .best-head {
+  display: flex;
   background: linear-gradient(100deg, #fff5da 0%, #fffdf5 58%, var(--paper));
   box-shadow: inset 0 0 0 1px #e6dabe;
   padding: 12px var(--best-pad);
   gap: 12px;
   justify-content: flex-start;
   width: 100%;
-  border-radius: inherit;
+  border-radius: var(--r);
   min-height: 76px;
 }
-.expanded .best-head {
+/* Clip the status-bar cover to the list without creating a scroll container. */
+.personal-bests.expanded {
+  clip-path: inset(0);
+}
+.expanded .best-bar {
   position: sticky;
   top: env(safe-area-inset-top, 0px);
   z-index: 2;
+  /* Keep the scrolling side borders behind the rounded button's corners. */
+  background: var(--canvas);
+}
+.expanded .best-bar::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  height: env(safe-area-inset-top, 0px);
+  background: inherit;
+  pointer-events: none;
+}
+.expanded .best-head {
+  outline-offset: -4px;
   border-radius: var(--r) var(--r) 0 0;
   min-height: 62px;
   padding-block: 7px;
@@ -32,14 +50,11 @@
 .expanded .award {
   width: 41px;
 }
-.best-title,
-.best-feature {
+.best-title {
   display: flex;
   flex-direction: column;
   gap: 3px;
   line-height: 1.35;
-}
-.best-title {
   white-space: nowrap;
   margin-right: auto;
 }
@@ -47,17 +62,24 @@
   font-size: 1.09rem;
 }
 .best-count,
-.best-toggle,
-.best-feature > span {
+.best-toggle {
   font-size: 0.82rem;
   color: var(--muted);
 }
 .best-feature {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 1px 8px;
   min-width: 0;
-  gap: 1px;
   text-align: right;
 }
 .best-feature > span {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
@@ -80,16 +102,6 @@
   letter-spacing: normal;
   font-weight: 570;
 }
-.best-spark {
-  width: clamp(48px, 12vw, 80px);
-  height: 24px;
-  color: var(--copper);
-}
-@container records (max-width: 21em) {
-  .best-spark {
-    display: none;
-  }
-}
 @container records (max-width: 16em) {
   .best-head .award {
     display: none;
@@ -97,6 +109,7 @@
 }
 .best-toggle {
   display: flex;
+  flex: none;
   gap: 3px;
   align-items: center;
   white-space: nowrap;
@@ -258,9 +271,6 @@
   }
 }
 @media (max-width: 370px) {
-  .best-spark {
-    display: none;
-  }
   .best-head .award {
     width: 39px;
   }
