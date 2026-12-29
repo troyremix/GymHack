@@ -31,7 +31,7 @@ const both = new RegExp(
   "i",
 )
 const explicit = new RegExp(String.raw`(\d{1,2})\s*(?:组|sets?)\s*[,，:\/]?\s*${leading}\s*(${rep})?`, "i")
-const reversed = new RegExp(String.raw`(${rep})\s*[xX×✕*乘]\s*(\d{1,2})\s*组`, "i")
+const reversed = new RegExp(String.raw`(${rep})\s*[xX×✕*乘]\s*(\d{1,2})\s*组(?!间)`, "i")
 const single = /(\d+(?:\s*[-~至到]\s*\d+)?\s*(?:次|个|下|秒钟?|分钟?|reps?|secs?|mins?|s\b))/i
 const strip = (s: string) =>
   s
@@ -281,7 +281,8 @@ export function prescription(ex: Exercise) {
 export function dayForDate(days: PlanDay[], date: string, session?: string) {
   return days.find((d) => d.id === session) ?? days.find((d) => d.weekday === weekday(date))
 }
-export function progress(day: PlanDay, workouts: Workout[]) {
+export function progress(day: PlanDay, rows: Workout[]) {
+  const workouts = rows.filter((w) => !w.warmup)
   const counts = new Map<string, number>()
   const matching = workouts.filter((w) => !w.planItem)
   for (const ex of day.exercises) {
@@ -293,7 +294,11 @@ export function progress(day: PlanDay, workouts: Workout[]) {
   for (const w of matching) {
     let left = w.sets
     for (const ex of day.exercises) {
-      if (!similar(w.name, ex.name)) continue
+      if (
+        !similar(w.name, ex.name) &&
+        !("original" in ex && typeof ex.original === "string" && similar(w.name, ex.original))
+      )
+        continue
       const existing = counts.get(ex.id) || 0
       const toAdd = Math.max(0, Math.min(ex.sets - existing, left))
       counts.set(ex.id, existing + toAdd)

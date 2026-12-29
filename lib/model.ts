@@ -35,6 +35,12 @@ const quantity = z.object({
   carbs: number(10000).optional(),
   fat: number(5000).optional(),
 })
+const ingredient = quantity.extend({
+  name,
+  portion: z.string().max(48),
+  estimated: z.boolean().optional(),
+  custom: z.boolean().optional(),
+})
 const item = z.object({
   id: key,
   name,
@@ -60,15 +66,21 @@ const record = z.discriminatedUnion("kind", [
     reps: whole(86400).nullable(),
     unit: z.enum(units),
     planItem: key.optional(),
+    warmup: z.boolean().optional(),
+    reserve: z.boolean().optional(),
   }),
   z.object({ ...common, kind: z.literal("supp"), name: z.enum(supplementKeys), amount: z.string().max(32) }),
   z.object({
     ...common,
-    ...quantity.shape,
+    ...ingredient.shape,
     kind: z.literal("food"),
-    name,
-    portion: z.string().max(48),
     meal: z.enum(mealNames),
+  }),
+  z.object({
+    ...common,
+    kind: z.literal("recipe"),
+    name: name.max(32),
+    items: z.array(ingredient).min(1).max(60),
   }),
   z.object({
     ...common,
@@ -82,8 +94,24 @@ const record = z.discriminatedUnion("kind", [
       .optional(),
   }),
   z.object({ ...common, kind: z.literal("plan"), days: z.array(segment).min(1).max(90) }),
-  z.object({ ...common, kind: z.literal("session"), day: key }),
-  z.object({ ...common, kind: z.literal("photo"), angle: z.enum(angles), note: z.string().max(120) }),
+  z.object({
+    ...common,
+    kind: z.literal("session"),
+    day: key,
+    swaps: z
+      .array(z.object({ id: key, name }))
+      .max(80)
+      .optional(),
+    later: z.array(key).max(80).optional(),
+  }),
+  z.object({
+    ...common,
+    kind: z.literal("photo"),
+    angle: z.enum(angles),
+    note: z.string().max(120),
+    waist: z.number().min(30).max(250).optional(),
+    afterTraining: z.boolean().optional(),
+  }),
   z.object({
     ...common,
     kind: z.literal("preferences"),
@@ -93,6 +121,8 @@ const record = z.discriminatedUnion("kind", [
     goalHistory: historySchema.optional(),
     followWeight: z.boolean().optional(),
     weightDate: date.optional(),
+    calibration: z.object({ offset: z.number().int().min(-200).max(200), date }).optional(),
+    avoidFoods: z.string().trim().max(100).optional(),
     times: z.object({ protein: clock, creatine: clock, fish: clock, vitamin: clock }),
     doses: z.object({ creatine: z.string().max(32), fish: z.string().max(32), vitamin: z.string().max(32) }),
   }),
@@ -102,9 +132,12 @@ export type Kind = Entry["kind"]
 export type Of<K extends Kind> = Extract<Entry, { kind: K }>
 export type Preferences = Of<"preferences">
 export type Workout = Of<"workout">
-export type SetInput = Pick<Workout, "name" | "kg" | "sets" | "reps" | "unit" | "planItem">
+export type SetInput = Pick<
+  Workout,
+  "name" | "kg" | "sets" | "reps" | "unit" | "planItem" | "warmup" | "reserve"
+>
 export type Food = Of<"food">
-export type FoodItem = Pick<Food, "name" | "portion" | keyof z.infer<typeof quantity>>
+export type FoodItem = z.infer<typeof ingredient>
 export type Health = Of<"health">
 export type Photo = Of<"photo">
 export type PlanDay = z.infer<typeof segment>
@@ -143,7 +176,7 @@ export function entryId(entry: Entry) {
 export const entrySchema = record.refine((e) => {
   if (e.id !== entryId(e)) return false
   if (e.kind === "preferences" && e.goalMode === "auto") {
-    const estimate = estimateTargets(e.profile)
+    const estimate = estimateTargets(e.profile, e.calibration?.offset)
     return estimate.ok && goalKeys.every((k) => estimate.goals[k] === e[k])
   }
   if (e.kind === "health") {
@@ -151,7 +184,7 @@ export const entrySchema = record.refine((e) => {
     return e.value >= lo && e.value <= hi
   }
   if (e.kind === "workout" && e.kg === null && e.reps === null) return false
-  return !["food", "workout", "photo"].includes(e.kind) || z.string().uuid().safeParse(e.id).success
+  return !["food", "workout", "photo", "recipe"].includes(e.kind) || z.string().uuid().safeParse(e.id).success
 })
 export const changeSchema = z
   .object({

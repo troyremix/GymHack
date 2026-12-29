@@ -15,15 +15,35 @@ import {
 } from "lucide-react"
 import { base, byKind, angles, type Photo } from "../lib/model"
 import { dayKey, fullDate, rangeDays, shortDate, timeOf, validDay } from "../lib/date"
+import { comparisonPhoto, photoChanges, sequence, centered, type Alignment } from "../lib/compare"
+import { Align, AlignedCamera, Playback } from "./PhotoTools"
 import { compressPhoto } from "../lib/photo"
-import { Panel, Submit, PageHeading, DateField, ErrorMsg, Tabs, useApp, DeleteButton } from "./shared"
+import {
+  Panel,
+  Submit,
+  Numeric,
+  PageHeading,
+  DateField,
+  ErrorMsg,
+  Tabs,
+  useApp,
+  DeleteButton,
+} from "./shared"
 
 function useAlbum() {
   return byKind(useApp().entries, "photo").sort(
     (a, b) => b.date.localeCompare(a.date) || b.created - a.created,
   )
 }
-function PhotoImage({ photo, eager = false }: { photo: Photo; eager?: boolean }) {
+function PhotoImage({
+  photo,
+  eager = false,
+  position,
+}: {
+  photo: Photo
+  eager?: boolean
+  position?: Alignment
+}) {
   const { getPhoto } = useApp()
   const [src, update] = useState("")
   const [state, status] = useState<"loading" | "error" | "loaded">("loading")
@@ -78,6 +98,14 @@ function PhotoImage({ photo, eager = false }: { photo: Photo; eager?: boolean })
       {src && (
         <img
           src={src}
+          style={
+            position
+              ? {
+                  transform:
+                    "translate(" + position.x + "%, " + position.y + "%) scale(" + position.zoom + ")",
+                }
+              : undefined
+          }
           alt={fullDate(photo.date) + " " + photo.angle}
           draggable={false}
           onError={() => status("error")}
@@ -194,6 +222,10 @@ export function PhotoPanel({ file }: { file?: File }) {
   const [note, change] = useState("")
   const [angle, choose] = useState<Photo["angle"]>("正面")
   const [rows, setRows] = useState<Draft[]>([])
+  const [waist, measure] = useState("")
+  const [after, post] = useState(false)
+  const [live, useCamera] = useState(false)
+  const previous = useAlbum().find((p) => p.angle === angle && p.date <= when)
   const [issue, warn] = useState("")
   const [work, processing] = useState("")
   const camera = useRef<HTMLInputElement>(null)
@@ -232,6 +264,10 @@ export function PhotoPanel({ file }: { file?: File }) {
       warn("请选择今天或更早的日期")
       return
     }
+    if (waist && !(Number(waist) >= 30 && Number(waist) <= 250)) {
+      warn("请核对腰围，单位是厘米")
+      return
+    }
     const patches = rows.map((row, i) => ({
       entry: {
         ...base(when),
@@ -239,6 +275,8 @@ export function PhotoPanel({ file }: { file?: File }) {
         kind: "photo" as const,
         angle: row.angle,
         note: note.trim(),
+        waist: waist ? Number(waist) : undefined,
+        afterTraining: after || undefined,
       },
       blob: row.blob,
     }))
@@ -255,9 +293,11 @@ export function PhotoPanel({ file }: { file?: File }) {
     <Panel
       title="体态打卡"
       footer={
-        <Submit disabled={!rows.length || !!work} onClick={submit}>
-          {work || "保存照片" + (rows.length > 1 ? " (" + rows.length + ")" : "")}
-        </Submit>
+        !live && (
+          <Submit disabled={!rows.length || !!work} onClick={submit}>
+            {work || "保存照片" + (rows.length > 1 ? " (" + rows.length + ")" : "")}
+          </Submit>
+        )
       }
     >
       <div className="stack">
@@ -285,18 +325,48 @@ export function PhotoPanel({ file }: { file?: File }) {
             e.target.value = ""
           }}
         />
-        <div className="photo-actions">
-          <button className="btn dark large" disabled={!!work} onClick={() => camera.current?.click()}>
-            <Camera size={20} />
-            拍一张
-          </button>
-          <button className="btn light large" disabled={!!work} onClick={() => gallery.current?.click()}>
-            <Images size={20} />
-            从相册选择
-          </button>
-        </div>
+        {live ? (
+          <AlignedCamera
+            previous={previous ? <PhotoImage photo={previous} eager /> : undefined}
+            close={(msg) => {
+              useCamera(false)
+              warn(msg || "")
+            }}
+            snap={(file) => {
+              useCamera(false)
+              void read([file])
+            }}
+          />
+        ) : (
+          <>
+            <div className="photo-actions">
+              <button className="btn dark large" disabled={!!work} onClick={() => camera.current?.click()}>
+                <Camera size={20} />
+                拍一张
+              </button>
+              <button className="btn light large" disabled={!!work} onClick={() => gallery.current?.click()}>
+                <Images size={20} />
+                从相册选择
+              </button>
+            </div>
+            {typeof navigator !== "undefined" &&
+              typeof navigator.mediaDevices?.getUserMedia === "function" && (
+                <button
+                  className="text-btn camera-open"
+                  disabled={!!work}
+                  onClick={() => {
+                    warn("")
+                    useCamera(true)
+                  }}
+                >
+                  <Scan size={17} />
+                  {previous ? "对齐上次" + previous.angle + "照 · " : ""}10 秒自拍
+                </button>
+              )}
+          </>
+        )}
         <ErrorMsg message={issue} />
-        {rows.length > 0 && (
+        {!live && rows.length > 0 && (
           <div className={"photo-previews" + (rows.length === 1 ? " single" : "")}>
             {rows.map((row, i) => (
               <div key={row.url}>
@@ -331,19 +401,32 @@ export function PhotoPanel({ file }: { file?: File }) {
           </div>
         )}
         {rows.length < 2 && <Tabs options={angles} value={angle} set={apply} label="拍摄角度" />}
-        <DateField value={when} onChange={setDate} />
-        <label className="field">
-          <span>备注（选填）</span>
-          <input
-            value={note}
-            onChange={(e) => change(e.target.value)}
-            maxLength={120}
-            placeholder="如：背部训练后"
-          />
-        </label>
-        <p className="subtle">
-          照片将压缩到长边最多 1600 像素，移除拍摄位置后同步到私有相册。手机相册中的原件保持不变。
-        </p>
+        {!live && (
+          <>
+            <DateField value={when} onChange={setDate} />
+            {rows.length > 0 && (
+              <div className="fields pair photo-measure">
+                <Numeric value={waist} set={measure} label="腰围（选填）" placeholder="未量" suffix="cm" />
+                <label className="checkbox">
+                  <input type="checkbox" checked={after} onChange={(e) => post(e.target.checked)} />
+                  训练后拍摄
+                </label>
+              </div>
+            )}
+            <label className="field">
+              <span>备注（选填）</span>
+              <input
+                value={note}
+                onChange={(e) => change(e.target.value)}
+                maxLength={120}
+                placeholder="如：背部训练后"
+              />
+            </label>
+            <p className="subtle">
+              照片将压缩到长边最多 1600 像素，移除拍摄位置后同步到私有相册。手机相册中的原件保持不变。
+            </p>
+          </>
+        )}
       </div>
     </Panel>
   )
@@ -370,6 +453,13 @@ export function ViewerPanel({ photo }: { photo: Photo }) {
         <div className="single-photo">
           <PhotoImage photo={photo} eager />
         </div>
+        {(photo.waist || photo.afterTraining) && (
+          <small>
+            {[photo.afterTraining ? "训练后拍摄" : "", photo.waist ? "腰围 " + photo.waist + " cm" : ""]
+              .filter(Boolean)
+              .join(" · ")}
+          </small>
+        )}
         {photo.note && <p>{photo.note}</p>}
         <DeleteButton
           label="删除照片"
@@ -383,13 +473,14 @@ export function ViewerPanel({ photo }: { photo: Photo }) {
 }
 export function ComparePanel({ first }: { first?: Photo }) {
   const album = useAlbum()
+  const { entries } = useApp()
   const focus = first || album[0]
-  const other =
-    [...album].reverse().find((p) => p.id !== focus.id && p.angle === focus.angle) ||
-    album.find((p) => p.id !== focus.id) ||
-    focus
-  const [left, setLeft] = useState(other.date > focus.date ? focus.id : other.id)
-  const [right, setRight] = useState(other.date > focus.date ? other.id : focus.id)
+  const other = focus && (comparisonPhoto(album, focus) || focus)
+  const [adjust, align] = useState(false)
+  const [positions, setPositions] = useState<Record<string, Alignment>>({})
+  const [play, watch] = useState(false)
+  const [left, setLeft] = useState(!focus ? "" : other.date > focus.date ? focus.id : other.id)
+  const [right, setRight] = useState(!focus ? "" : other.date > focus.date ? other.id : focus.id)
   const [style, choose] = useState<"并排" | "滑动">("并排")
   const [value, move] = useState(50)
   const a = album.find((p) => p.id === left),
@@ -400,11 +491,27 @@ export function ComparePanel({ first }: { first?: Photo }) {
         <p>请选择两张不同的照片。</p>
       </Panel>
     )
+  const changes = photoChanges(a, b, entries)
+  const photos = sequence(album, a.date > b.date ? a : b)
+  if (play)
+    return (
+      <Panel title="近 90 天变化" wide>
+        <Playback photos={photos} positions={positions} close={() => watch(false)} />
+      </Panel>
+    )
   return (
     <Panel title="照片对比" wide>
       <div className="stack">
         <div className="compare-top">
-          <Tabs options={["并排", "滑动"] as const} value={style} set={choose} label="对比方式" />
+          <Tabs
+            options={["并排", "滑动"] as const}
+            value={style}
+            set={(v) => {
+              choose(v)
+              align(false)
+            }}
+            label="对比方式"
+          />
           <b>相隔 {Math.abs(rangeDays(a.date, b.date))} 天</b>
         </div>
         <div className="compare-select">
@@ -413,7 +520,8 @@ export function ComparePanel({ first }: { first?: Photo }) {
               <span aria-hidden="true">
                 <b>{p.date}</b>
                 <small>
-                  {p.angle} · {timeOf(p.created)} #{album.length - album.findIndex((im) => im.id === p.id)}
+                  {p.angle} · {p.afterTraining ? "练后" : timeOf(p.created)} #
+                  {album.length - album.findIndex((im) => im.id === p.id)}
                 </small>
               </span>
               <ChevronDown size={16} aria-hidden="true" />
@@ -441,15 +549,24 @@ export function ComparePanel({ first }: { first?: Photo }) {
           ))}
         </div>
         {style === "并排" ? (
-          <div className="compare-images">
-            <PhotoImage photo={a} eager />
-            <PhotoImage photo={b} eager />
+          <div className={"compare-images" + (adjust ? " adjusting" : "")}>
+            {[a, b].map((p, i) => (
+              <Align
+                key={p.id}
+                active={adjust}
+                position={positions[p.id] || centered}
+                move={(pos) => setPositions((old) => ({ ...old, [p.id]: pos }))}
+                side={i ? "右侧照片" : "左侧照片"}
+              >
+                <PhotoImage photo={p} eager position={positions[p.id]} />
+              </Align>
+            ))}
           </div>
         ) : (
           <div className="slider-compare" style={{ "--divide": value + "%" } as CSSProperties}>
-            <PhotoImage photo={b} eager />
+            <PhotoImage photo={b} eager position={positions[b.id]} />
             <div className="before-image">
-              <PhotoImage photo={a} eager />
+              <PhotoImage photo={a} eager position={positions[a.id]} />
             </div>
             <div className="crop-line">
               <GripVertical size={23} />
@@ -462,6 +579,32 @@ export function ComparePanel({ first }: { first?: Photo }) {
               value={value}
               onChange={(e) => move(Number(e.target.value))}
             />
+          </div>
+        )}
+        <div className="inline-actions">
+          <button
+            className="text-btn"
+            aria-pressed={adjust}
+            onClick={() => {
+              choose("并排")
+              align(!adjust)
+            }}
+          >
+            <Scan size={17} />
+            {adjust ? "完成对齐" : "对齐照片"}
+          </button>
+          {photos.length >= 3 && !adjust && (
+            <button className="text-btn" onClick={() => watch(true)}>
+              近 90 天回放
+            </button>
+          )}
+        </div>
+        {adjust && <small className="subtle">拖动或双指缩放，点百分比复位。只调整本次对比。</small>}
+        {!!changes.length && (
+          <div className="compare-changes">
+            {changes.map((line) => (
+              <small key={line}>{line}</small>
+            ))}
           </div>
         )}
         {(a.note || b.note) && (

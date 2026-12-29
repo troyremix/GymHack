@@ -29,7 +29,14 @@ export type Sheet =
       initialDate?: string
     }
   | { kind: "planImport" }
-  | { kind: "food"; meal?: Food["meal"]; initial?: FoodItem; entry?: Food; protein?: boolean }
+  | {
+      kind: "food"
+      suggest?: boolean
+      meal?: Food["meal"]
+      initial?: FoodItem
+      entry?: Food
+      protein?: boolean
+    }
   | { kind: "prefs"; reminders?: boolean; calculate?: boolean }
   | { kind: "photo"; file?: File }
   | { kind: "photoView"; photo: Photo }
@@ -53,13 +60,16 @@ export type Ctx = JournalState & {
   go: (tab: Tab) => void
   open: (sheet: Sheet) => void
   close: () => void
+  rest: ReturnType<typeof import("./rest").useRest>
+  swap?: string
+  showSwaps: (id: string) => void
   speak: () => void
   speech: ReturnType<typeof useSpeech>
   notice: (t: Toast) => void
   error: string
   setError: (v: string) => void
   busy: boolean
-  save: (patches: Patch[], message?: string, undo?: boolean) => Promise<boolean>
+  save: (patches: Patch[], message?: string, undo?: boolean, restSeconds?: number | false) => Promise<boolean>
   remove: (e: Entry, message?: string) => Promise<boolean>
   getPhoto: (id: string) => Promise<Blob>
   syncNow: () => void

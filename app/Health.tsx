@@ -44,6 +44,8 @@ import {
   SectionTitle,
 } from "./shared"
 
+import { Weekly } from "./Weekly"
+
 const metricIcons = { vo2: Wind, rhr: HeartPulse, hrv: Activity, bodyMass: Scale, bodyFat: Percent }
 function recentLabel(day: string, today: string) {
   const n = rangeDays(day, today)
@@ -257,6 +259,7 @@ export function HealthPage() {
               {notes.description}
             </div>
           </section>
+          <Weekly />
           {latest && (
             <section className="surface measurements">
               <SectionTitle>历史数据</SectionTitle>

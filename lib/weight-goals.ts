@@ -45,7 +45,7 @@ export function followWeight(
   // ulps above 6.51 in binary floating point.
   if (Math.abs(latest.value - prefs.profile.weight) > prefs.profile.weight * 0.1 + 1e-9)
     return { action: "review" }
-  const estimate = estimateTargets({ ...prefs.profile, weight: latest.value })
+  const estimate = estimateTargets({ ...prefs.profile, weight: latest.value }, prefs.calibration?.offset)
   if (!estimate.ok) return { action: "review" }
   return {
     action: "updated",

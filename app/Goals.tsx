@@ -217,12 +217,23 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
   const [adjustedProfile, setAdjustedProfile] = useState<Profile>()
   const [downloaded, download] = useState(false)
   const [message, warn] = useState("")
-  const estimate = estimateTargets({
-    ...profile,
-    age: Number(profile.age),
-    weight: Number(profile.weight),
-    height: Number(profile.height),
-  })
+  const [reset, resetOffset] = useState(false)
+  const calibration =
+    !reset &&
+    prefs.profile?.goal === profile.goal &&
+    prefs.profile.activity === profile.activity &&
+    prefs.profile.sex === profile.sex
+      ? prefs.calibration
+      : undefined
+  const estimate = estimateTargets(
+    {
+      ...profile,
+      age: Number(profile.age),
+      weight: Number(profile.weight),
+      height: Number(profile.height),
+    },
+    calibration?.offset,
+  )
   const auto = tab === "自动计算"
   const timeValid = reminderKeys.every((k) => /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.times[k]))
   const show = (name: Section) => {
@@ -251,6 +262,7 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
         ...next,
         ...values.data,
         goalMode: auto ? "auto" : "manual",
+        calibration: auto ? calibration : undefined,
         followWeight: auto ? follow : prefs.followWeight,
         weightDate: auto ? today : prefs.weightDate,
         profile: auto && estimate.ok ? estimate.profile : (adjustedProfile ?? prefs.profile),
@@ -266,6 +278,7 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
       ...base(dayKey(), "preferences"),
       goalMode: "manual",
       profile: undefined,
+      calibration: undefined,
       weightDate: undefined,
       followWeight: undefined,
     }
@@ -313,6 +326,17 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
     >
       <div className="stack goal-editor">
         <Tabs options={sections} value={tab} set={show} label="设置内容" />
+        {auto && !!calibration?.offset && (
+          <div className="inline-actions set-advice">
+            <span>
+              含周复盘校准 {calibration.offset > 0 ? "+" : ""}
+              {calibration.offset} 千卡
+            </span>
+            <button className="text-btn" onClick={() => resetOffset(true)}>
+              恢复公式值
+            </button>
+          </div>
+        )}
         {auto ? (
           <ProfileEditor
             draft={profile}

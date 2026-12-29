@@ -41,7 +41,16 @@ export function useSpeech() {
     session.current = null
     set(initial)
   }, [])
-  useEffect(() => () => session.current?.cancel(), [])
+  useEffect(() => {
+    const stopHidden = () => {
+      if (document.visibilityState === "hidden" && session.current) reset()
+    }
+    document.addEventListener("visibilitychange", stopHidden)
+    return () => {
+      document.removeEventListener("visibilitychange", stopHidden)
+      session.current?.cancel()
+    }
+  }, [reset])
   const start = useCallback(() => {
     session.current?.cancel()
     const tab = window as typeof window & {

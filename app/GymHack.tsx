@@ -35,6 +35,8 @@ import {
   weekName,
   timeOf,
 } from "../lib/date"
+import { useRest } from "./rest"
+import { forSet, restSeconds, sessionDay } from "../lib/training"
 import { dayForDate } from "../lib/plan"
 import { useJournal } from "./useJournal"
 import { useSpeech } from "./speech"
@@ -339,6 +341,7 @@ export default function GymHack({ account }: { account: string }) {
   const journal = useJournal(account)
   const { entries, sync } = journal
   const speech = useSpeech()
+  const [swap, setSwap] = useState("")
   const [tab, setTab] = useState<Tab>("today")
   const [date, changeDate] = useState("")
   const [today, setToday] = useState("")
@@ -400,7 +403,9 @@ export default function GymHack({ account }: { account: string }) {
   const prefs = useMemo(() => byKind(entries, "preferences")[0] || defaultPrefs, [entries])
   const days = useMemo(() => byKind(entries, "plan")[0]?.days || [], [entries])
   const todayRows = useMemo(() => entries.filter((e) => e.date === date), [entries, date])
-  const day = dayForDate(days, date, byKind(todayRows, "session")[0]?.day)
+  const session = byKind(todayRows, "session")[0]
+  const day = sessionDay(dayForDate(days, date, session?.day), session)
+  const rest = useRest(account, entries, sync === "opening" ? "" : today)
   const close = () => {
     speech.reset()
     setSheet(null)
@@ -415,6 +420,7 @@ export default function GymHack({ account }: { account: string }) {
   const go = (newTab: Tab) => {
     close()
     if (newTab === "today" && tab === "today") gotoToday()
+    setSwap("")
     setTab(newTab)
     history.replaceState(null, "", location.pathname + location.search + "#" + newTab)
     window.scrollTo(0, 0)
@@ -423,7 +429,7 @@ export default function GymHack({ account }: { account: string }) {
     open({ kind: "voice" })
     speech.start()
   }
-  const save: Ctx["save"] = async (patches, message, undo = false) => {
+  const save: Ctx["save"] = async (patches, message, undo = false, seconds) => {
     if (lock.current) return false
     lock.current = true
     setBusy(true)
@@ -435,7 +441,27 @@ export default function GymHack({ account }: { account: string }) {
             return before ? { entry: before } : { entry: p.entry, remove: true }
           })
         : []
+      const workouts = patches.filter((p) => p.entry.kind === "workout" && !p.remove)
+      const row = workouts.length === 1 ? workouts[0].entry : null
+      const timed =
+        row?.kind === "workout" &&
+        seconds !== false &&
+        !row.warmup &&
+        row.date === today &&
+        row.sets === 1 &&
+        !entries.some((w) => w.id === row.id)
       await journal.save(patches)
+      if (timed) {
+        const selected = byKind(
+          patches.map((p) => p.entry),
+          "session",
+        )[0]
+        const routine = selected ? sessionDay(dayForDate(days, today, selected.day), selected) : day
+        rest.start(
+          row,
+          seconds || restSeconds(forSet(routine, row)?.note) || restSeconds(routine?.note) || 90,
+        )
+      }
       if (message)
         setToast({
           text: message,
@@ -445,6 +471,7 @@ export default function GymHack({ account }: { account: string }) {
                 onAction: async () => {
                   try {
                     await journal.save(inverse)
+                    if (timed) rest.write(rest.timer)
                     setToast({ text: "已撤销" })
                   } catch {
                     setToast({ text: "撤销失败，请在记录里编辑" })
@@ -487,6 +514,12 @@ export default function GymHack({ account }: { account: string }) {
     close,
     speak,
     speech,
+    rest,
+    swap,
+    showSwaps: (id) => {
+      go("plan")
+      setSwap(id)
+    },
     notice: setToast,
     error,
     setError,

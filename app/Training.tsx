@@ -17,9 +17,12 @@ import {
   Trophy,
 } from "lucide-react"
 import { pretty, shortDate, timeOf, validDay } from "../lib/date"
-import { guideFor, guides, similar } from "../lib/exercises"
+import { guideFor, guides, similar, exerciseNames } from "../lib/exercises"
 import { byKind, makeWorkout, type SetInput, type Workout, type Entry, units } from "../lib/model"
-import { parseWorkout, formatSet, groupSets, workoutsFromSpeech } from "../lib/voice"
+import { formatSet, groupSets } from "../lib/voice"
+import { interpret, speechEntries } from "../lib/training-speech"
+import { records, volume, sessionFor, restSeconds, forSet, nextUp, progression } from "../lib/training"
+import { RestStrip, readBack } from "./rest"
 import { progress } from "../lib/plan"
 import {
   Panel,
@@ -36,7 +39,7 @@ import { NutritionCard, Supplements } from "./Nutrition"
 
 const blank: SetInput = { name: "", kg: null, sets: 1, reps: null, unit: "次" }
 function lastOf(name: string, history: Workout[]) {
-  return history.find((e) => similar(name, e.name))
+  return history.find((e) => !e.warmup && similar(name, e.name))
 }
 function setFrom(w: Workout): SetInput {
   return { name: w.name, sets: 1, kg: w.kg, reps: w.reps, unit: w.unit }
@@ -118,11 +121,12 @@ function QuickActions() {
   )
 }
 function TrainingLog() {
-  const { open, entries, todayRows, date, day, today } = useApp()
+  const { open, entries, todayRows, date, day, today, save } = useApp()
   const training = byKind(todayRows, "workout")
   const grouped = groupSets(training)
   const history = byKind(entries, "workout").filter((w) => w.date < date)
   const recent = groupSets(history).slice(0, 4)
+  const workVolume = volume(training)
   const [expanded, setExpanded] = useState("")
   return (
     <section className="surface log-card">
@@ -134,14 +138,18 @@ function TrainingLog() {
           </button>
         }
       >
-        训练记录
+        训练记录{workVolume > 0 && <small className="volume-tag">{pretty(workVolume)} kg</small>}
       </SectionTitle>
       {grouped.length > 0 ? (
         <div className="workout-groups">
           {grouped.map((g) => {
             const visible = expanded === g.name
-            const max = Math.max(...history.filter((w) => similar(w.name, g.name)).map((w) => w.kg || 0), 0)
-            const best = g.max && max && g.max > max
+            const stats = records(
+              g.entries,
+              history.filter((w) => similar(w.name, g.name)),
+            )
+            const best = stats.reasons.length > 0
+            const final = g.entries.find((w) => !w.warmup && w.unit === "次" && !!w.kg && !!w.reps)
             return (
               <div className="group" key={g.name}>
                 <button
@@ -185,6 +193,13 @@ function TrainingLog() {
                 </button>
                 {visible && (
                   <div className="group-details">
+                    {!!stats.volume && (
+                      <p className="set-stats">
+                        容量 {pretty(stats.volume)} kg
+                        {stats.estimate ? " · 预估 1RM " + pretty(stats.estimate) + " kg" : ""}
+                        {stats.reasons.length > 0 && <b>{stats.reasons.join(" · ")}</b>}
+                      </p>
+                    )}
                     {g.entries.map((e) => (
                       <button
                         key={e.id}
@@ -192,10 +207,28 @@ function TrainingLog() {
                         onClick={() => open({ kind: "workout", entry: e })}
                       >
                         <small>{timeOf(e.created)}</small>
-                        <span>{formatSet(e)}</span>
+                        <span>
+                          {e.warmup ? "热身 · " : ""}
+                          {formatSet(e)}
+                        </span>
                         <SquarePen size={16} />
                       </button>
                     ))}
+                    {final && (
+                      <button
+                        className="text-btn reserve-btn"
+                        aria-pressed={!!final.reserve}
+                        onClick={() =>
+                          save(
+                            [{ entry: { ...final, reserve: !final.reserve } }],
+                            final.reserve ? "已取消余力标记" : "下次会参考这次余力",
+                            true,
+                          )
+                        }
+                      >
+                        {final.reserve ? "✓ " : ""}最后一组还有余力
+                      </button>
+                    )}
                     <button
                       className="text-btn"
                       onClick={() => open({ kind: "workout", initial: setFrom(g.entries[0]) })}
@@ -246,6 +279,7 @@ export function Today() {
     <div className="today-grid">
       <div className="home-training">
         <Hero />
+        <RestStrip />
         <QuickActions />
         <TrainingLog />
       </div>
@@ -278,18 +312,27 @@ export function WorkoutPanel({
   dayId?: string
   initialDate?: string
 }) {
-  const { save, close, entries, date, remove, setDate, today } = useApp()
+  const { save, close, entries, date, remove, setDate, today, day } = useApp()
   const chosen = entry || initial || blank
   const [name, setName] = useState(chosen.name || draft || "")
   const [kg, kgSet] = useState(chosen.kg?.toString() || "")
   const [sets, setsSet] = useState(String(chosen.sets))
   const [reps, repsSet] = useState(chosen.reps?.toString() || "")
   const [unit, setUnit] = useState(chosen.unit)
+  const [warmup, warm] = useState(!!chosen.warmup)
+  const [reserve, capacity] = useState(!!chosen.reserve)
   const [when, setWhen] = useState(entry?.date || initialDate || date)
   const [manualError, err] = useState("")
   const [searching, setSearching] = useState(!chosen.name)
   const workouts = useMemo(() => byKind(entries, "workout"), [entries])
-  const last = lastOf(name, workouts)
+  const last = lastOf(
+    name,
+    workouts.filter((w) => w.date <= when),
+  )
+  const planned =
+    day?.exercises.find((e) => e.id === chosen.planItem && similar(e.name, name)) ||
+    day?.exercises.find((e) => similar(e.name, name))
+  const goal = planned && progression(planned, when, workouts)
   const names = [...new Set([...workouts.slice(0, 50).map((w) => w.name), ...guides.map((g) => g.name)])]
   const options = names
     .filter((n) =>
@@ -302,7 +345,9 @@ export function WorkoutPanel({
     sets: Number(sets),
     reps: reps ? Number(reps) : null,
     unit,
-    planItem: similar(name, chosen.name) ? chosen.planItem : undefined,
+    warmup: warmup || undefined,
+    reserve: (!warmup && reserve && !!kg && unit === "次") || undefined,
+    planItem: when === (entry?.date || date) && similar(name, chosen.name) ? chosen.planItem : undefined,
   }
   const submit = async () => {
     const invalid = validation(set)
@@ -318,7 +363,11 @@ export function WorkoutPanel({
     const patches: { entry: Entry }[] = [{ entry: workout }]
     if (dayId)
       patches.push({
-        entry: { kind: "session", day: dayId, id: "session:" + when, date: when, created: Date.now() },
+        entry: sessionFor(
+          when,
+          dayId,
+          byKind(entries, "session").find((s) => s.date === when),
+        ),
       })
     if (await save(patches, set.name + " · " + formatSet(set), true)) {
       setDate(when)
@@ -328,7 +377,7 @@ export function WorkoutPanel({
   function choose(n: string) {
     setName(n)
     setSearching(false)
-    if (!entry && !initial) {
+    if (!entry && (!initial || !similar(n, initial.name))) {
       const w = lastOf(n, workouts)
       kgSet(w?.kg?.toString() || (guideFor(n)?.body ? "0" : ""))
       repsSet(w?.reps?.toString() || "")
@@ -377,6 +426,11 @@ export function WorkoutPanel({
             上次 {formatSet(last)} <b>沿用</b>
           </button>
         )}
+        {goal && !entry && !warmup && (
+          <p className="set-advice">
+            上次 {goal.last} · {goal.goal}
+          </p>
+        )}
         <Numeric value={kg} set={kgSet} label="重量" suffix="kg" step={2.5} placeholder="可留空" adjust />
         <div className="fields pair">
           <Numeric label="组数" value={sets} set={setsSet} integer adjust min={1} max={100} />
@@ -390,7 +444,21 @@ export function WorkoutPanel({
           />
         </div>
         <Tabs options={units} value={unit} set={setUnit} label="记录单位" />
-        <p className="subtle">自重动作填 0 kg，重量不明时留空。没有报次数也可单独记重量。</p>
+        <div className="inline-actions">
+          <label className="checkbox">
+            <input type="checkbox" checked={warmup} onChange={(e) => warm(e.target.checked)} />
+            热身组
+          </label>
+          {!warmup && Number(kg) > 0 && unit === "次" && (
+            <label className="checkbox">
+              <input type="checkbox" checked={reserve} onChange={(e) => capacity(e.target.checked)} />
+              还有余力
+            </label>
+          )}
+        </div>
+        <p className="subtle">
+          {warmup ? "热身不计入计划进度或加重建议。" : "自重填 0 kg，重量不明可留空。"}
+        </p>
         <DateField value={when} onChange={setWhen} />
         {guide && (
           <div className="soft-note">
@@ -411,37 +479,121 @@ export function WorkoutPanel({
   )
 }
 export function VoicePanel() {
-  const { speech, save, close, date, today, open, todayRows, setDate, busy, setError } = useApp()
+  const { speech, save, close, date, today, open, todayRows, setDate, busy, setError, day, showSwaps } =
+    useApp()
   const { state, start, stop } = speech
   const [input, change] = useState("")
   const [retry, setRetry] = useState(false)
   const handled = useRef(0)
-  const last = byKind(todayRows, "workout")[0]
+  const rows = byKind(todayRows, "workout")
+  const last = rows[0]
+  const [loop, continuous] = useState(false)
+  const [receipt, confirm] = useState("")
   const active = state.status === "listening" || state.status === "processing"
-  const result = parseWorkout(input, date, last, today)
-  const valid = result.items.length > 0 && !result.items.some((w) => validation(w))
+  const action = (value: string) => {
+    const parsed = interpret(value, date, rows, today)
+    const up = nextUp(day, rows)
+    if (parsed.context && last && up && !similar(last.name, up.next.name))
+      parsed.review = "计划下一项是" + up.next.name + "，请确认继续" + last.name
+    return parsed
+  }
+  const occupied = (value: string) => {
+    if (!day || !/(?:被占|占着|有人|没空|用不了|占用)/.test(value)) return
+    const name = value.match(exerciseNames())?.[0]
+    return name ? day.exercises.find((e) => similar(e.name, name)) : nextUp(day, rows)?.next
+  }
+  const result = action(input)
+  const swap = occupied(input)
+  const valid = !!swap || (result.items.length > 0 && !result.items.some((w) => validation(w)))
+  const retryListen = () => {
+    setError("")
+    setRetry(false)
+    if (loop) window.speechSynthesis?.cancel()
+    start()
+  }
+  useEffect(() => {
+    if (loop) return () => window.speechSynthesis?.cancel()
+  }, [loop])
   const saveText = async (value: string) => {
-    const parsed = parseWorkout(value, date, last, today)
+    const taken = occupied(value)
+    if (taken) {
+      showSwaps(taken.id)
+      return
+    }
+    const parsed = action(value)
     if (!parsed.items.length || parsed.items.some((w) => validation(w))) {
       setError("请核对动作、重量和组次")
       return
     }
-    const items = workoutsFromSpeech(parsed).map((entry) => ({ entry }))
-    const message =
-      items.length === 1
-        ? `${items[0].entry.name} · ${formatSet(items[0].entry)}`
-        : `${shortDate(parsed.date)} 已记录 ${items.length} 条训练`
-    if (await save(items, message, true)) {
+    const saved = speechEntries(parsed)
+    if (!parsed.edit && parsed.date === date && day) {
+      const prior = [...rows]
+      for (const w of saved) {
+        const done = progress(day, prior)
+        const match = day.exercises.find(
+          (ex) => similar(w.name, ex.name) && (done.counts.get(ex.id) || 0) < ex.sets,
+        )
+        if (match && w.sets <= match.sets - (done.counts.get(match.id) || 0)) w.planItem = match.id
+        prior.push(w)
+      }
+    }
+    const row = saved.at(-1)!
+    const message = parsed.edit
+      ? "已改上一组 · " + formatSet(row)
+      : saved.length === 1
+        ? row.name + " · " + formatSet(row)
+        : shortDate(parsed.date) + " 已记录 " + saved.length + " 条训练"
+    const timed =
+      !parsed.edit &&
+      !/补记|补录/.test(value) &&
+      !row.warmup &&
+      saved.length === 1 &&
+      row.sets === 1 &&
+      parsed.date === today
+    const seconds = timed
+      ? parsed.rest || restSeconds(forSet(day, row)?.note) || restSeconds(day?.note) || 90
+      : false
+    if (
+      await save(
+        saved.map((entry) => ({ entry })),
+        message,
+        true,
+        seconds,
+      )
+    ) {
       setDate(parsed.date)
-      close()
+      if (loop && parsed.date === today) {
+        const count =
+          rows.filter((w) => !w.warmup && similar(w.name, row.name)).reduce((n, w) => n + w.sets, 0) +
+          row.sets
+        const next = nextUp(day, [...saved, ...rows])
+        const cue = next && !similar(next.next.name, row.name) ? "，接下来" + next.next.name : ""
+        const heard = seconds
+          ? row.name +
+            "第" +
+            count +
+            "组，" +
+            (row.reps ? row.reps + row.unit + "，" : "") +
+            "休息" +
+            seconds +
+            "秒" +
+            cue
+          : message
+        confirm(heard)
+        speech.reset()
+        readBack(heard)
+      } else close()
     } else setRetry(true)
   }
   useEffect(() => {
     change(state.text)
     if (state.status !== "ready" || !state.auto || handled.current === state.token) return
     handled.current = state.token
-    const parsed = parseWorkout(state.text, date, last, today)
-    if (!parsed.review && parsed.items.length && !parsed.items.some((w) => validation(w)))
+    const parsed = action(state.text)
+    if (
+      occupied(state.text) ||
+      (!parsed.review && parsed.items.length && !parsed.items.some((w) => validation(w)))
+    )
       void saveText(state.text)
   }, [state])
   const fallback = state.status === "fallback"
@@ -449,25 +601,26 @@ export function VoicePanel() {
     <Panel
       title="语音记录"
       footer={
-        !active && (
+        !active &&
+        !(loop && receipt && !input) && (
           <Submit disabled={!valid} onClick={() => saveText(input)}>
-            {retry ? "重试保存" : "确认记录"}
+            {retry ? "重试保存" : swap ? "查看替代动作" : result.edit ? "修改上一组" : "确认记录"}
           </Submit>
         )
       }
     >
       <div className="speech-input stack">
+        {loop && (
+          <RestStrip
+            onTime={() => {
+              if (receipt && !active && !input && !busy && state.status === "idle") retryListen()
+            }}
+          />
+        )}
         <button
           className={"mic-disc" + (active ? " listening" : "")}
           aria-label={active ? "结束识别" : "重新说一次"}
-          onClick={
-            active
-              ? stop
-              : () => {
-                  setError("")
-                  start()
-                }
-          }
+          onClick={active ? stop : retryListen}
           disabled={busy}
         >
           {active ? <Square size={24} fill="currentColor" /> : <Mic size={32} />}
@@ -480,9 +633,18 @@ export function VoicePanel() {
                 ? "正在听，直接说出这一组"
                 : fallback
                   ? "使用键盘听写，或点击重试"
-                  : "核对这次记录"}
+                  : loop && receipt && !input
+                    ? "已记好，点麦克风可随时继续"
+                    : "核对这次记录"}
           </strong>
-          <p>{state.reason || "例如「深蹲 100 公斤，5 组，每组 5 次」"}</p>
+          <p>
+            {state.reason ||
+              (loop && receipt
+                ? receipt
+                : last
+                  ? "可以说「这组七次」或「上一组改成七次」"
+                  : "例如「深蹲 100 公斤，5 组，每组 5 次」")}
+          </p>
         </div>
         <textarea
           rows={result.items.length > 1 ? 3 : 2}
@@ -496,30 +658,32 @@ export function VoicePanel() {
           }}
           maxLength={500}
         />
+        {date === today && (
+          <label className="checkbox loop-switch">
+            <input type="checkbox" checked={loop} onChange={(e) => continuous(e.target.checked)} />
+            连续跟练 · 播报后，休息结束自动听下一组
+          </label>
+        )}
         {input && !active && (
           <div className="speech-result">
             <strong>
+              {swap ? "器械被占 · " : result.edit ? "修改上一组 · " : ""}
               {shortDate(result.date)}
               {result.date === today ? " · 今天" : ""}
             </strong>
-            {result.items.map((w, i) => (
-              <div className="line" key={i}>
-                <b>{w.name}</b>
-                <span>{formatSet(w)}</span>
-              </div>
-            ))}
-            {result.review && <p className="subtle">{result.review}。可直接修改上方文字。</p>}
+            {!swap &&
+              result.items.map((w, i) => (
+                <div className="line" key={i}>
+                  <b>{w.name}</b>
+                  <span>{formatSet(w)}</span>
+                </div>
+              ))}
+            {!swap && result.review && <p className="subtle">{result.review}。可直接修改上方文字。</p>}
           </div>
         )}
         {!active && (
           <div className="split">
-            <button
-              className="text-btn"
-              onClick={() => {
-                setError("")
-                start()
-              }}
-            >
+            <button className="text-btn" onClick={retryListen}>
               <RotateCcw size={16} />
               重新说
             </button>

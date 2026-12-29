@@ -643,3 +643,240 @@ test("a sign-in document cannot be downloaded in place of the signed iPhone file
   await expect(link).toHaveAttribute("target", "_blank")
   await expect(panel.getByText(/已切换到 GitHub/)).toBeVisible()
 })
+
+test("breakfast, labels, meal reuse and suggestions keep a single confirmation", async ({ page }, info) => {
+  await button(page, "记饮食").click()
+  const panel = dialog(page)
+  const text = panel.getByRole("textbox").first()
+  const order = "一个烧麦，一杯大杯星巴克高蛋白馥芮白"
+  await text.fill("早餐" + order)
+  await expect(panel.getByLabel("糯米烧麦克数")).toHaveValue("50")
+  await expect(panel.getByLabel("星巴克高蛋白馥芮白（大杯）毫升")).toHaveValue("473")
+  await expect(panel.locator(".sum-line")).toContainText("370 千卡")
+  await expect(panel.locator(".sum-line")).toContainText("22.5 g")
+  await expect(button(panel, "保存记录")).toBeEnabled()
+  await frame(page, info, "coffee")
+  await button(panel, "星巴克高蛋白馥芮白（大杯）按标签修改").click()
+  await panel.getByLabel("热量", { exact: true }).fill("262")
+  await button(panel, "使用标签数值").click()
+  await expect(panel.locator(".sum-line")).toContainText("382 千卡")
+  await button(panel, "存为常用餐").click()
+  await panel.getByPlaceholder("如 健身餐").fill("通勤餐")
+  await button(panel, "保存记录").click()
+  await expect(panel).toHaveCount(0)
+  await openTab(page, "饮食")
+  await expect(page.locator(".meal-entry")).toHaveCount(2)
+  await button(page, "记饮食").click()
+  await text.fill(order)
+  await expect(panel.locator(".sum-line")).toContainText("382 千卡")
+  await text.fill("午饭跟早上一样，去掉烧麦，加个蛋")
+  await expect(panel.getByLabel("水煮蛋克数")).toHaveValue("50")
+  await expect(panel.locator(".sum-line")).toContainText("340 千卡")
+  await button(panel, "关闭").click()
+  await button(page, "记饮食").click()
+  await button(panel, "通勤餐").click()
+  await expect(panel.locator(".sum-line")).toContainText("382 千卡")
+  await button(panel, "关闭").click()
+  await button(page, "还能吃什么").click()
+  await panel.getByPlaceholder("如 牛奶、坚果").fill("坚果、鸡蛋")
+  await expect(panel.locator(".idea-pick")).toHaveCount(2)
+  await frame(page, info, "ideas")
+  await panel.locator(".idea-pick").first().click()
+  await expect(button(panel, "保存记录")).toBeEnabled()
+  await button(panel, "关闭").click()
+  await expect(page.locator(".meal-entry")).toHaveCount(2)
+})
+async function mockSpeech(page, transcript) {
+  await page.evaluate((t) => {
+    window.transcript = t
+    window.SpeechRecognition = class {
+      start() {
+        const result = { 0: { transcript: window.transcript, confidence: 0.99 }, isFinal: true }
+        this.handle = setTimeout(() => this.onresult({ results: [result] }), 70)
+      }
+      stop() {
+        this.onend()
+      }
+      abort() {
+        clearTimeout(this.handle)
+      }
+    }
+  }, transcript)
+}
+test("last set correction, timekeeping, and temporary exercise replacements", async ({ page }, info) => {
+  const say = async (s) => {
+    await mockSpeech(page, s)
+    await button(page, "语音记录").click()
+    await expect(dialog(page)).toHaveCount(0)
+  }
+  await say("卧推80公斤8次，休息两分钟")
+  const timer = page.locator(".rest-strip")
+  await expect(timer).toContainText(/休息 (02:00|01:5\d)/)
+  await button(timer, "休息加 30 秒").click()
+  await expect(timer).toContainText(/02:[12]\d|02:30/)
+  await say("刚才那组是七次")
+  await expect(page.getByText("已练 1 组")).toBeVisible()
+  await expect(page.locator(".workout-row")).toContainText("7 次")
+  await expect(timer).toContainText("02:")
+  await say("第二组八次")
+  await expect(page.getByText("已练 2 组")).toBeVisible()
+  await expect(timer).toContainText("01:")
+  await frame(page, info, "rest")
+  await button(page, "撤销").click()
+  await expect(page.getByText("已练 1 组")).toBeVisible()
+  await expect(timer).toContainText("02:")
+  await button(timer, "跳过").click()
+  await expect(timer).toHaveCount(0)
+  await say("深蹲六十公斤三组八次")
+  await expect(timer).toHaveCount(0)
+  await openTab(page, "计划")
+  await button(page, "粘贴计划").click()
+  await page.getByLabel("训练计划文本").fill("Day 1 - 推\n卧推 80公斤 3×6-8 组间休息2分钟\n绳索下压 3×12")
+  await dialog(page)
+    .getByRole("button", { name: /保存训练计划/ })
+    .click()
+  await button(page, "安排到这天").click()
+  await say("卧推架有人")
+  await expect(button(page, "哑铃卧推")).toBeVisible()
+  await frame(page, info, "substitute")
+  await button(page, "哑铃卧推").click()
+  await expect(page.locator(".report-row")).toContainText("1 / 6 组")
+  await button(page, "哑铃卧推 记一组").click()
+  await expect(page.getByLabel("重量", { exact: true })).toHaveValue("")
+  await page.getByLabel("重量", { exact: true }).fill("18")
+  await button(page, "保存训练").click()
+  await expect(timer).toContainText(/02:00|01:5\d/)
+  await expect(page.locator(".exercise-detail").first()).toContainText("哑铃卧推")
+  await button(page, "更新计划").click()
+  await button(page, "编辑现有计划").click()
+  await expect(page.getByLabel("训练计划文本")).toHaveValue(/卧推 80kg/)
+  await expect(page.getByLabel("训练计划文本")).not.toHaveValue(/哑铃卧推/)
+})
+
+test("same angle photo alignment, optional camera, dated progress and playback", async ({ page }, info) => {
+  await openTab(page, "相册")
+  const panel = dialog(page)
+  const dates = await page.evaluate(() =>
+    [65, 27, 4, 0].map((n) => {
+      const date = new Date()
+      date.setDate(date.getDate() - n)
+      return [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0"),
+      ].join("-")
+    }),
+  )
+  for (const [i, date] of dates.entries()) {
+    await button(page, "记照片").click()
+    const background = ["#879b72", "#647573", "#817363", "#606a78"][i]
+    const buffer = await sharp({ create: { width: 180, height: 300, channels: 3, background } })
+      .composite([
+        {
+          input: Buffer.from(
+            '<svg height="300" width="180"><path fill="#f1e5b3" d="M20 40h85v80H20Z"/><circle fill="#f5f5e8" cx="90" cy="210" r="30"/></svg>',
+          ),
+        },
+      ])
+      .jpeg()
+      .toBuffer()
+    await panel
+      .getByLabel("选取相册图片")
+      .setInputFiles({ name: "synthetic.jpg", mimeType: "image/jpeg", buffer })
+    await expect(panel.locator(".photo-previews img")).toHaveCount(1)
+    await panel.getByLabel("记录日期").fill(date)
+    await panel.getByLabel("腰围（选填）").fill(String(83 - i))
+    if (i === 3) await panel.getByLabel("训练后拍摄").check()
+    await button(panel, "保存照片").click()
+    await expect(panel).toHaveCount(0)
+    await expect(page.locator(".photo-tile")).toHaveCount(i + 1)
+    await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+  }
+  await button(page, "照片对比").click()
+  await expect(panel).toContainText("相隔 27 天")
+  await expect(panel).toContainText("腰围 82 → 80 cm")
+  await button(panel, "对齐照片").click()
+  await button(panel, "放大右侧照片").click()
+  await expect(button(panel, "重置右侧照片")).toContainText("110%")
+  await frame(page, info, "align")
+  await button(panel, "完成对齐").click()
+  await button(panel, "滑动").click()
+  await expect(panel.locator(".slider-compare img").first()).toHaveCSS("transform", /matrix\(1\.1/)
+  await button(panel, "近 90 天回放").click()
+  await expect(panel.locator("canvas.movie")).toHaveCount(1)
+  await expect(button(panel, "重播")).toBeVisible({ timeout: 15000 })
+  await frame(page, info, "movie")
+  await button(panel, "返回对比").click()
+  await button(panel, "关闭").click()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          throw new Error("denied")
+        },
+      },
+    })
+  })
+  await button(page, "记照片").click()
+  await panel.getByRole("button", { name: /10 秒自拍/ }).click()
+  await expect(panel.getByText(/无法打开实时预览/)).toBeVisible()
+  await expect(button(panel, "拍一张")).toBeEnabled()
+})
+test("weekly recap stays inline and missing nutrition is not zero consumption", async ({ page }, info) => {
+  await mockSpeech(page, "卧推八十公斤三组八次")
+  await button(page, "语音记录").click()
+  await expect(page.getByText("已练 3 组")).toBeVisible()
+  await button(page, "记饮食").click()
+  await dialog(page).getByRole("textbox").first().fill("早餐一个烧麦，一杯大杯星巴克高蛋白馥芮白")
+  await button(dialog(page), "保存记录").click()
+  await expect(dialog(page)).toHaveCount(0)
+  await openTab(page, "健康")
+  const review = page.getByRole("region", { name: "每周复盘" })
+  await review.locator(".week-lines").click()
+  await expect(review).toContainText("胸部")
+  await expect(review).toContainText("1920 kg")
+  await expect(review).toContainText("三餐均有记录 0 天")
+  await review.scrollIntoViewIfNeeded()
+  await frame(page, info, "weekly")
+  await button(review, "看上周").click()
+  await expect(review).toContainText("暂无工作组")
+  await expect(button(page, "每日同步")).toBeAttached()
+})
+
+test("continuous training listens after rest only when enabled, stops on close", async ({ page }, info) => {
+  await page.evaluate(() => {
+    window.listens = 0
+    window.SpeechRecognition = class {
+      start() {
+        window.listens++
+        window.emitSpeech = (transcript) =>
+          this.onresult({ results: [{ 0: { transcript, confidence: 0.99 }, isFinal: true }] })
+      }
+      stop() {
+        this.onend()
+      }
+      abort() {
+        window.emitSpeech = undefined
+      }
+    }
+  })
+  await button(page, "语音记录").click()
+  const panel = dialog(page)
+  await panel.getByLabel(/连续跟练/).check()
+  await page.evaluate(() => window.emitSpeech("卧推60公斤8次，休息5秒"))
+  await expect(panel.locator(".rest-strip")).toContainText("休息")
+  await expect.poll(() => page.evaluate(() => window.listens), { timeout: 12000 }).toBe(2)
+  await page.evaluate(() => window.emitSpeech("第二组七次"))
+  await expect(panel).toContainText("第2组")
+  await frame(page, info, "voice-loop")
+  await button(panel, "重新说一次").click()
+  await expect.poll(() => page.evaluate(() => window.listens)).toBe(3)
+  await button(panel, "关闭").click()
+  await expect(page.getByText("已练 2 组")).toBeVisible()
+  await expect(page.locator(".workout-row")).toContainText("7 次")
+  await expect.poll(() => page.evaluate(() => !!window.emitSpeech)).toBe(false)
+  await page.reload()
+  await expect(page.locator(".rest-strip")).toContainText("休息")
+  await button(page, "跳过").click()
+})

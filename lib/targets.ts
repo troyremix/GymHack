@@ -63,7 +63,9 @@ export type Estimate =
 // Mifflin et al. (1990), simplified adult REE equation, PMID 2305711.
 // The activity multipliers, calorie adjustments and limits below are
 // conservative product defaults. See README for evidence and applicability.
-export function estimateTargets(input: unknown): Estimate {
+export function estimateTargets(input: unknown, adjustment = 0): Estimate {
+  if (!Number.isInteger(adjustment) || Math.abs(adjustment) > 200)
+    return { ok: false, reason: "请检查热量调整幅度。" }
   const parsed = profileSchema.safeParse(input)
   if (!parsed.success) {
     const reason = {
@@ -87,8 +89,9 @@ export function estimateTargets(input: unknown): Estimate {
     return { ok: false, reason: "当前体重相对身高偏轻，暂不生成减脂目标。可选维持，或咨询营养师。" }
   const resting = 10 * weight + 6.25 * height - 5 * age + (sex === "male" ? 5 : -161)
   const maintenance = resting * activityLevels[activity].factor
-  const kcal = 10 * Math.round((maintenance * (100 + directions[goal].percent)) / 1000)
-  if (kcal < (sex === "male" ? 1500 : 1200) || kcal > 5000)
+  const initial = 10 * Math.round((maintenance * (100 + directions[goal].percent)) / 1000)
+  const kcal = initial + adjustment
+  if (Math.min(kcal, initial) < (sex === "male" ? 1500 : 1200) || Math.max(initial, kcal) > 5000)
     return { ok: false, reason: "估算热量超出通用范围。请核对资料和活动量，或咨询营养师后手动设置。" }
 
   const proteinRate = activity === "sedentary" ? 1.2 : 1.6

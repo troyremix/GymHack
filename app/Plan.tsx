@@ -1,5 +1,5 @@
 "use client"
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect, useRef } from "react"
 import {
   Check,
   ChevronDown,
@@ -15,6 +15,8 @@ import {
 import { base, byKind, type Exercise, type SetInput } from "../lib/model"
 import { parsePlan, planText, reusePlanIds, samplePlan, progress, prescription, repCount } from "../lib/plan"
 import { guideFor, similar } from "../lib/exercises"
+import { alternatives, modifySession, sessionFor, progression, sessionDay, nextUp } from "../lib/training"
+import { RestStrip } from "./rest"
 import { shortDate } from "../lib/date"
 import {
   Panel,
@@ -192,12 +194,48 @@ function EmptyPlan() {
     </div>
   )
 }
-function ExerciseRow({ item, count, action }: { item: Exercise; count: number; action: () => void }) {
-  const [expanded, set] = useState(false)
+function ExerciseRow({
+  item,
+  count,
+  action,
+  dayId,
+  current,
+}: {
+  item: Exercise
+  count: number
+  action: () => void
+  dayId: string
+  current: boolean
+}) {
+  const { swap, days, entries, todayRows, save, date, busy } = useApp()
+  const [expanded, set] = useState(swap === item.id)
+  const [equipment, filter] = useState("")
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (swap === item.id) {
+      set(true)
+      row.current?.scrollIntoView({ block: "center" })
+    }
+  }, [swap, item.id])
+  const original = days.find((d) => d.id === dayId)?.exercises.find((ex) => ex.id === item.id)
+  const changed = original && original.name !== item.name
+  const options = alternatives(original?.name || item.name).filter((o) => o.name !== item.name)
+  const tools = [...new Set(options.map((o) => o.equipment))]
+  const session = sessionFor(date, dayId, byKind(todayRows, "session")[0])
+  const later = !!days.find((d) => d.id === dayId && d.exercises.length > 1)
+  const replace = async (name?: string) => {
+    const updated = modifySession(session, item.id, name)
+    const message = name === undefined ? "已移到今天最后" : name ? "这天改练" + name : "已恢复原动作"
+    if (await save([{ entry: updated }], message, true)) {
+      set(false)
+      filter("")
+    }
+  }
+  const suggestion = useMemo(() => progression(item, date, byKind(entries, "workout")), [item, date, entries])
   const guide = guideFor(item.name)
   const done = count >= item.sets
   return (
-    <div className={"exercise" + (done ? " completed" : "")}>
+    <div ref={row} className={"exercise" + (done ? " completed" : "")}>
       <div className="exercise-main">
         <button className="exercise-detail" onClick={() => set(!expanded)} aria-expanded={expanded}>
           {done ? (
@@ -211,6 +249,7 @@ function ExerciseRow({ item, count, action }: { item: Exercise; count: number; a
           <div className="row-main">
             <strong>{item.name}</strong>
             <small>{prescription(item)}</small>
+            {changed && <small>替代{original.name} · 仅这天</small>}
           </div>
           <ChevronDown className={expanded ? "rotated" : ""} size={16} />
         </button>
@@ -223,8 +262,64 @@ function ExerciseRow({ item, count, action }: { item: Exercise; count: number; a
           {done ? "加组" : "记一组"}
         </button>
       </div>
+      {current && !done && !expanded && (
+        <div className="next-advice">
+          <small>{suggestion?.goal || "下一项 · 第 " + (count + 1) + " 组"}</small>
+          {(options.length > 0 || later) && (
+            <button className="text-btn" onClick={() => set(true)}>
+              器械被占？
+            </button>
+          )}
+        </div>
+      )}
       {expanded && (
         <div className="exercise-cue">
+          {suggestion && (
+            <p>
+              <strong>上次 {suggestion.last}</strong>
+              {suggestion.goal}
+            </p>
+          )}
+          {!done && (options.length > 0 || later || changed) && (
+            <div className="swap-inline">
+              <div className="inline-actions">
+                <strong>临时调整 · 仅这天</strong>
+                {tools.length > 1 && (
+                  <select
+                    aria-label="筛选可用器械"
+                    value={equipment}
+                    onChange={(e) => filter(e.target.value)}
+                  >
+                    <option value="">全部器械</option>
+                    {tools.map((t) => (
+                      <option value={t} key={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <div className="chips">
+                {later && (
+                  <button disabled={busy} className="chip" onClick={() => replace()}>
+                    先做下一项
+                  </button>
+                )}
+                {changed && (
+                  <button disabled={busy} className="chip" onClick={() => replace("")}>
+                    恢复{original.name}
+                  </button>
+                )}
+                {options
+                  .filter((o) => !equipment || o.equipment === equipment)
+                  .map((o) => (
+                    <button disabled={busy} className="chip" key={o.name} onClick={() => replace(o.name)}>
+                      {o.name}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
           {item.note && (
             <p>
               <strong>计划提示</strong>
@@ -245,25 +340,37 @@ function ExerciseRow({ item, count, action }: { item: Exercise; count: number; a
   )
 }
 export function PlanPage() {
-  const { days, day, todayRows, entries, save, date, open, speak, busy } = useApp()
+  const { days, day, todayRows, entries, save, date, open, speak, busy, swap, today } = useApp()
   const [selected, set] = useState(day?.id || "")
-  const showing = days.find((d) => d.id === selected) || day || days[0]
+  const prior = byKind(todayRows, "session")[0]
+  useEffect(() => {
+    if (swap && day) set(day.id)
+  }, [swap, day?.id])
+  const showing = sessionDay(days.find((d) => d.id === selected) || day || days[0], prior)
   const workout = byKind(todayRows, "workout")
   const report = showing && progress(showing, workout)
+  const upcoming = nextUp(showing, workout)
   const record = (item: Exercise) => {
-    const last = byKind(entries, "workout").find((w) => similar(w.name, item.name))
+    if (!showing) return
+    const past = byKind(entries, "workout").filter((w) => !w.warmup && w.date <= date)
+    const last = past
+      .filter((w) => similar(w.name, item.name))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created)[0]
+    const goal = progression(item, date, past)
+    const index = report?.counts.get(item.id) || 0
     const { value, unit } = repCount(item.reps)
     const init: SetInput = {
       name: item.name,
       kg: item.load ?? last?.kg ?? (guideFor(item.name)?.body ? 0 : null),
       sets: 1,
-      reps: value ?? last?.reps ?? null,
+      reps: goal?.target[index] ?? value ?? last?.reps ?? null,
       unit,
       planItem: item.id,
     }
     open({ kind: "workout", initial: init, dayId: showing.id })
   }
   const choose = async () => {
+    if (!showing) return
     const session = { ...base(date, "session:" + date), kind: "session" as const, day: showing.id }
     await save([{ entry: session }], `已安排到 ${shortDate(date)}`, true)
   }
@@ -281,7 +388,8 @@ export function PlanPage() {
           )
         }
       />
-      {showing ? (
+      {date === today && <RestStrip />}
+      {showing && report ? (
         <div className="plan-grid">
           <div className="day-options" role="group" aria-label="选择训练日">
             {days.map((d) => (
@@ -324,6 +432,8 @@ export function PlanPage() {
                     <ExerciseRow
                       key={e.id}
                       item={e}
+                      dayId={showing.id}
+                      current={upcoming?.next.id === e.id}
                       count={report.counts.get(e.id) || 0}
                       action={() => record(e)}
                     />
