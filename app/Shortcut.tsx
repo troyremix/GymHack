@@ -14,6 +14,7 @@ import {
   Unlink,
 } from "lucide-react"
 import { shortcutURL } from "../lib/shortcut"
+import { metricKeys, metrics } from "../lib/model"
 import type { WeightAction } from "../lib/weight-goals"
 import { ErrorMsg, Panel, useApp } from "./shared"
 
@@ -25,6 +26,7 @@ type Status = {
   imported?: number | null
   skipped?: number | null
   invalid?: number | null
+  diagnostics?: string | null
   weightStatus?: WeightAction | null
 }
 const messages: Partial<Record<WeightAction, string>> = {
@@ -42,6 +44,44 @@ const fields = [
 ] as const
 const label = "GymHack 健康同步"
 const fmt = "yyyy-MM-dd HH:mm:ss"
+const runURL = "shortcuts://run-shortcut?name=" + encodeURIComponent(label)
+
+const causes = new Map([
+  ["missingValue", "缺少数值，请检查健康读取权限"],
+  ["number", "无法识别数值"],
+  ["range", "数值超出范围，请核对单位"],
+  ["unit", "无法识别单位"],
+  ["conflict", "数值和所选单位不一致"],
+  ["missingDate", "缺少测量日期"],
+  ["date", "无法识别测量时间"],
+  ["future", "测量时间晚于现在，请核对时区"],
+  ["fields", "样本字段不完整"],
+])
+
+function SampleErrors({ status }: { status: Status }) {
+  // Only render known labels. Never display or log a submitted value.
+  const groups = new Map<string, string[]>()
+  for (const issue of status.diagnostics?.split(";") ?? []) {
+    const [key, code] = issue.split(/[:,]/)
+    const metric = metricKeys.find((m) => m === key)
+    const reason = causes.get(code)
+    if (!metric || !reason) continue
+    const names = groups.get(reason) ?? []
+    names.push(metric === "vo2" ? "VO₂ max" : metrics[metric].name)
+    groups.set(reason, names)
+  }
+  if (!groups.size)
+    return <span className="sync-warn">上次有 {status.invalid} 项未能解析。请用原快捷指令重试。</span>
+  return (
+    <>
+      {Array.from(groups, ([reason, names]) => (
+        <span className="sync-warn" key={reason}>
+          {names.join("、")} · {reason}
+        </span>
+      ))}
+    </>
+  )
+}
 
 function CopyField({ value, title, secret = false }: { value: string; title?: string; secret?: boolean }) {
   const [state, set] = useState<"ready" | "copied" | "manual">("ready")
@@ -208,10 +248,7 @@ function Setup({ paired, active }: { paired: boolean; active: boolean }) {
           <p className="subtle">
             第一次运行时，请允许读取三项健康数据并发送到 GymHack。返回这里点「刷新」确认。
           </p>
-          <a
-            className="shortcut-external"
-            href={"shortcuts://run-shortcut?name=" + encodeURIComponent(label)}
-          >
+          <a className="shortcut-external" href={runURL}>
             试运行「{label}」<ArrowUpRight size={16} />
           </a>
         </div>
@@ -345,13 +382,7 @@ export function ShortcutPanel() {
         const { key, ...current } = (await response.json()) as Status & { key?: string }
         if (typeof current.paired !== "boolean" || (method === "POST" && !key)) throw Error()
         setStatus(current)
-        if (
-          method === "POST" ||
-          !current.paired ||
-          current.imported ||
-          current.skipped ||
-          generation.current !== current.linked
-        )
+        if (method === "POST" || !current.paired || current.last || generation.current !== current.linked)
           setSecret(key ?? "")
         generation.current = current.linked
         if (current.last) syncNow()
@@ -379,6 +410,7 @@ export function ShortcutPanel() {
   const paired = !!status?.paired
   const linked = prefs.goalMode === "auto" && prefs.profile && prefs.followWeight !== false
   const received = !!status?.last && !!(status.imported || status.skipped)
+  const retry = !!status?.last && (!received || !!status.invalid)
   const stamp = status?.last
     ? new Date(status.last).toLocaleString("zh-CN", {
         month: "long",
@@ -407,7 +439,9 @@ export function ShortcutPanel() {
                     ? "连接 Apple 健康"
                     : received
                       ? "已收到健康样本"
-                      : "已配对，等待样本"}
+                      : status.last
+                        ? "已连接，未写入"
+                        : "已配对，等待样本"}
               </strong>
               <small>
                 {stamp
@@ -428,13 +462,18 @@ export function ShortcutPanel() {
                 <span>
                   写入 {status?.imported ?? 0} 项 · 保留已有 {status?.skipped ?? 0} 项
                 </span>
+              ) : status?.invalid ? (
+                <span>密钥有效，无需重新配对。</span>
               ) : (
-                <span>没有有效样本，请检查健康权限与字段。</span>
+                <span>未收到数据。请解锁 iPhone，检查「健康」读取权限后重试。</span>
               )}
-              {!!status?.invalid && (
-                <span className="sync-warn">{status.invalid} 项格式或时间异常，请核对单位和日期。</span>
-              )}
+              {!!status?.invalid && <SampleErrors status={status} />}
               {note && <span className={status?.weightStatus === "review" ? "sync-warn" : ""}>{note}</span>}
+              {retry && (
+                <a className="shortcut-external" href={runURL}>
+                  重试「{label}」<ArrowUpRight size={16} />
+                </a>
+              )}
             </div>
           )}
           {status && (
@@ -466,14 +505,16 @@ export function ShortcutPanel() {
             </button>
           </>
         )}
-        <DownloadShortcut
-          href={download}
-          key={status?.linked}
-          paired={paired}
-          active={received}
-          secret={secret}
-        />
-        <Setup paired={paired} active={received} />
+        {!retry && (
+          <DownloadShortcut
+            href={download}
+            key={status?.linked}
+            paired={paired}
+            active={received}
+            secret={secret}
+          />
+        )}
+        <Setup paired={paired} active={!!status?.last} />
         {paired && (
           <>
             <p className="subtle">

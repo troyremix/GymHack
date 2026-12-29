@@ -165,3 +165,79 @@ test("the built-in Shortcuts ISO date option respects offsets before checking fu
   assert.equal(sampleStamp("2026-02-30T12:00:00Z", "UTC"), undefined)
   assert.equal(sampleStamp("2026-03-08T07:00:00Z", "America/New_York")?.time, "03:00:00")
 })
+
+test("the installed shortcut accepts iPhone text in Chinese, English and Unicode typography", () => {
+  const parsed = parseShortcut(
+    {
+      bodyMass: "\u200e７６，８ ㎏｜千克｜２０２６年１２月２７日 上午９：０２：０１",
+      rhr: "61\u202f次／分钟|beats/minute|12/26/26, 1:04\u202fPM",
+      vo2: "43.9 mL/(kg•min)∣毫升／公斤·分钟∣2026/11/9 下午3:05:22",
+    },
+    { today, time },
+    "Asia/Shanghai",
+  )
+  assert.equal(parsed?.invalid, 0)
+  assert.equal(parsed?.diagnostics, undefined)
+  assert.deepEqual(
+    parsed?.rows.map((r) => [r.metric, r.value, r.date, r.sampleTime]),
+    [
+      ["vo2", 43.9, "2026-11-09", "15:05:22"],
+      ["rhr", 61, "2026-12-26", "13:04:00"],
+      ["bodyMass", 76.8, today, "09:02:01"],
+    ],
+  )
+  for (const raw of [
+    "2026-12-27 00:30:00",
+    "2026‑12‑27 12:30 AM",
+    "Dec 27, 2026 at 12:30\u202fAM",
+    "2026年12月27日凌晨12:30",
+    "2026/12/26 16:30:00 +0000",
+    "2026-12-26T16:30Z",
+    "2026-12-27 00:30:00 GMT+08:00",
+    "27/12/2026 0:30",
+  ])
+    assert.deepEqual(sampleStamp(raw, "Asia/Shanghai"), { date: today, time: "00:30:00" }, raw)
+  assert.equal(sampleStamp("2026-12-27 中午12:45")?.time, "12:45:00")
+  assert.equal(parse({ vo2: "41.5|mL·kg⁻¹·min⁻¹|" + today })?.rows[0].value, 41.5)
+})
+
+test("invalid sample diagnostics contain only coarse structure, never submitted text or numbers", () => {
+  const result = parse({
+    bodyMass: "74.12|PrivateUnit|2026-12-26",
+    rhr: "63|次/分钟|非公开数据 2026-13-29 02:35",
+    vo2: "onlyFakeValue|ml/kg/min|2026-12-27",
+  })
+  assert.equal(result?.invalid, 3)
+  assert.deepEqual(result?.rows, [])
+  assert.equal(result?.diagnostics, "vo2:number:A;rhr:date:H N-N-N N:N;bodyMass:unit:A")
+  assert.doesNotMatch(result?.diagnostics?.replace("vo2:", "") ?? "", /\d|Private|非公开|Fake/)
+  const next = parse({
+    bodyMass: "71.5 kg|lb|" + today,
+    rhr: "57|bpm|" + today,
+    vo2: "43|ml/kg/min|" + today + " 4:02 PM",
+  })
+  assert.equal(next?.rows.length, 1)
+  assert.equal(next?.diagnostics, "vo2:future;bodyMass:conflict")
+  assert.equal(parse({ bodyMass: "70|kg|" })?.diagnostics, "bodyMass:missingDate")
+})
+
+test("uncertain dates, invalid periods, conflicting units and unsafe target updates stay blocked", () => {
+  for (const raw of [
+    "1/2/26, 12:03 PM",
+    "2026/02/29",
+    "2026-12-27 16:02 PM",
+    "2026年12月27日下午00:43",
+    "2026/12-27 9:55",
+    "2026-12-27 9:60",
+    "2026-12-27 10:01:60",
+    "2026-12-27 4:22 PM UTC+2500",
+    "today",
+    "2026-12-27 12:05:39 unknown",
+    "2026-12-27T",
+    "2026-12-27 11:34 AM PM",
+  ])
+    assert.equal(sampleStamp(raw, "Asia/Shanghai"), undefined, raw)
+  for (const raw of ["-71|kg|", "７２ 斤|公斤|", "72|...|", "70.1|km|", "72|lb|2027-01-01|"]) {
+    assert.equal(parse({ bodyMass: raw + today })?.invalid, 1, raw)
+  }
+})

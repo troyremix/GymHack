@@ -280,10 +280,25 @@ test("paired phone → relay → private production writer recalculates once, pr
   const entries = async () => (await (await api("entries")).json()).changes
   const preferences = async () => (await entries()).find((e) => e.id === "preferences").data
   await commit(prefs)
+  // Reproduce an authenticated 3/3 failure and retry with the original key.
+  const rejected = await send(key, {
+    bodyMass: "82|kg|unreadable-234567",
+    vo2: "43.4|badunit|" + old,
+    rhr: "58|bpm|" + date(-1),
+  })
+  assert.equal(rejected.status, 422)
+  assert.doesNotMatch(await rejected.text(), /unreadable|234567|badunit|bodyMass|diagnostics|future|rhr|vo2/)
+  const failed = await status()
+  assert.equal(failed.invalid, 3)
+  assert.equal(failed.imported, 0)
+  assert.equal(failed.diagnostics, "vo2:unit:A;rhr:future;bodyMass:date:A-N")
+  assert.deepEqual(await (await api("shortcut", "GET", null, headersFor("other"))).json(), { paired: false })
+  assert.equal((await entries()).length, 1)
+  assert.deepEqual(await preferences(), prefs)
   const samples = {
-    bodyMass: "82|kg|" + day + " 08:11:00",
-    vo2: "43.4|mL/kg/min|" + old + " 15:00:00",
-    rhr: "58|bpm|" + day + " 09:12:34",
+    bodyMass: "82｜公斤｜" + day.replaceAll("-", "/") + " 上午8:11",
+    vo2: "43.4|mL/(kg•min)|" + old + " 3:00:00 PM",
+    rhr: "58|beats/minute|" + day + " 09:12:34",
   }
   const received = await send(key, samples)
   assert.equal(received.status, 200)
@@ -299,6 +314,8 @@ test("paired phone → relay → private production writer recalculates once, pr
   assert.equal(goals.goalHistory[0].kcal, 2760)
   assert.equal(goals.weightDate, day)
   assert.equal((await status()).imported, 3)
+  assert.equal((await status()).diagnostics, null)
+  assert.equal((await status()).linked, info.linked)
   assert.equal((await status()).weightStatus, "updated")
   assert.equal(recorded.find((e) => e.data.metric === "vo2").data.date, old)
   assert.equal((await send(key, samples)).status, 200)

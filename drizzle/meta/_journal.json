@@ -15,6 +15,13 @@
       "when": 1798523202181,
       "tag": "0001_health_shortcuts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798526671156,
+      "tag": "0002_shortcut_diagnostics",
+      "breakpoints": true
     }
   ]
 }

@@ -30,7 +30,7 @@ export async function manageShortcut(request: Request, db: D1Database, owner: st
   if (request.method === "GET") {
     const row = await db
       .prepare(
-        `SELECT timezone,linked,last,imported,skipped,invalid,weight_status AS weightStatus
+        `SELECT timezone,linked,last,imported,skipped,invalid,weight_status AS weightStatus,diagnostics
       FROM health_shortcuts WHERE owner=?`,
       )
       .bind(owner)
@@ -111,7 +111,7 @@ async function applySubmission(
   const written = await db.batch([
     db
       .prepare(
-        `UPDATE health_shortcuts SET receipt=?,last=?,imported=?,skipped=?,invalid=?,weight_status=?
+        `UPDATE health_shortcuts SET receipt=?,last=?,imported=?,skipped=?,invalid=?,weight_status=?,diagnostics=?
         WHERE digest=? AND owner=? AND (${cursor})=?`,
       )
       .bind(
@@ -121,6 +121,7 @@ async function applySubmission(
         batch.rows.length - accepted.length,
         batch.invalid,
         weight.action,
+        batch.diagnostics ?? null,
         hash,
         owner,
         owner,

@@ -504,31 +504,55 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
   await frame(page, info, "shortcut-fields")
   await button(page, "关闭").click()
   await expect(panel).toHaveCount(0)
-  const submit = () =>
-    page.evaluate(async (key) => {
-      const now = new Date()
-      const date = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, "0"),
-        String(now.getDate()).padStart(2, "0"),
-      ].join("-")
-      const response = await fetch("/api/shortcut/submit", {
-        method: "POST",
-        headers: { "X-GymHack-Key": key, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bodyMass: 82,
-          bodyMassDate: date,
-          rhr: 58,
-          rhrDate: date,
-          vo2: 42.5,
-          vo2Date: date,
-        }),
-      })
-      return response.status
-    }, key)
-  expect(await submit()).toBe(200)
+  const submit = (invalid = false) =>
+    page.evaluate(
+      async ({ key, invalid }) => {
+        const now = new Date()
+        const date = [
+          now.getFullYear(),
+          String(now.getMonth() + 1).padStart(2, "0"),
+          String(now.getDate()).padStart(2, "0"),
+        ].join("-")
+        const response = await fetch("/api/shortcut/submit", {
+          method: "POST",
+          headers: { "X-GymHack-Key": key, "Content-Type": "application/json" },
+          body: JSON.stringify(
+            invalid
+              ? {
+                  bodyMass: "82|kg|private-date",
+                  rhr: "58|unrecognized|" + date,
+                  vo2: "42.5|mL/kg/min|",
+                }
+              : {
+                  bodyMass: "82｜千克｜" + date.replaceAll("-", "/") + " 上午12:00",
+                  rhr: "58|次/分钟|" + date + " 0:00",
+                  vo2: "42,5|mL/(kg•min)|" + date + " 12:00 AM",
+                },
+          ),
+        })
+        return response.status
+      },
+      { key, invalid },
+    )
+  expect(await submit(true)).toBe(422)
   await button(page, "每日同步").click()
+  await expect(panel.getByText("已连接，未写入")).toBeVisible()
+  await expect(panel.getByText("密钥有效，无需重新配对。")).toBeVisible()
+  const receipt = panel.locator(".shortcut-receipt")
+  await expect(receipt).toContainText("体重 · 无法识别测量时间")
+  await expect(receipt).toContainText("静息心率 · 无法识别单位")
+  await expect(receipt).toContainText("VO₂ max · 缺少测量日期")
+  await expect(panel).not.toContainText(/private-date|unrecognized|若还没导入/)
+  await expect(panel.locator(".shortcut-goals")).toContainText("80 kg · 2760 千卡")
+  await expect(panel.getByRole("link", { name: /重试「GymHack/ })).toHaveAttribute(
+    "href",
+    "shortcuts://run-shortcut?name=" + encodeURIComponent("GymHack 健康同步"),
+  )
+  await frame(page, info, "shortcut-retry")
+  expect(await submit()).toBe(200)
+  await button(panel, "刷新").click()
   await expect(panel.getByText("已收到健康样本")).toBeVisible()
+  await expect(receipt.locator(".sync-warn")).toHaveCount(0)
   await expect(panel.locator(".shortcut-goals")).toContainText("82 kg · 2790 千卡 · 蛋白质 131 g")
   await expect(panel.locator(".shortcut-receipt")).toContainText("写入 3 项")
   await expect(button(panel, "复制配对密钥")).toHaveCount(0)

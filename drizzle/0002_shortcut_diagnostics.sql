@@ -1,0 +1,1 @@
+ALTER TABLE `health_shortcuts` ADD `diagnostics` text;

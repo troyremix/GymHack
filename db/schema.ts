@@ -23,4 +23,5 @@ export const healthShortcuts = sqliteTable("health_shortcuts", {
   invalid: integer("invalid"),
   weightStatus: text("weight_status"),
   receipt: text("receipt"),
+  diagnostics: text("diagnostics"),
 })
