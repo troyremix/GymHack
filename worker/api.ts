@@ -10,6 +10,34 @@ const decode = (row:Stored):Row => ({seq:row.seq,id:row.id,rev:row.rev,data:JSON
 const columns = "seq, id, rev, payload"
 const pageSize = 100
 const sizeLimit = 1024*1024
+// The RSC request pipeline and HTTP/2 may omit Content-Length. Enforce
+// limits while reading the actual stream, regardless of the declared size.
+async function readLimited(request: Request, maximum: number) {
+  if (Number(request.headers.get("Content-Length")) > maximum) return null
+  if (!request.body) return new Uint8Array()
+  const reader = request.body.getReader()
+  const pieces: Uint8Array[] = []
+  let count = 0
+  try {
+    while (true) {
+      const {done, value} = await reader.read()
+      if (done) break
+      count += value.byteLength
+      if (count > maximum) {
+        await reader.cancel().catch(()=>{})
+        return null
+      }
+      pieces.push(value)
+    }
+  } finally { reader.releaseLock() }
+  const bytes = new Uint8Array(count)
+  let offset = 0
+  for (const piece of pieces) {
+    bytes.set(piece,offset)
+    offset += piece.byteLength
+  }
+  return bytes
+}
 const readRow=(db:D1Database,owner:string,id:string)=>db.prepare(
   `SELECT ${columns} FROM entries WHERE owner=? AND id=?`
 ).bind(owner,id).first<Stored>()
@@ -39,9 +67,9 @@ async function page(db:D1Database, owner:string, url:URL){
 }
 async function write(request:Request,db:D1Database,owner:string) {
   if(!request.headers.get("Content-Type")?.startsWith("application/json")) return bad(415)
-  if(Number(request.headers.get("Content-Length"))>sizeLimit) return bad(413)
-  const text=await request.text()
-  if(sizeBytes(text)>sizeLimit) return bad(413)
+  const bytes=await readLimited(request,sizeLimit)
+  if(!bytes)return bad(413)
+  const text=new TextDecoder().decode(bytes)
   const parsed=changeBatch.safeParse(JSON.parse(text))
   if(!parsed.success) return bad(422)
   const changes=parsed.data
@@ -84,12 +112,10 @@ async function photo(request:Request,{DB:db,BUCKET:bucket}:Services,owner:string
   }
   if(!deleting){
     if(request.headers.get("Content-Type")!=="image/jpeg")return bad(415)
-    const length=Number(request.headers.get("Content-Length"))
-    if(!length||length>maxImageBytes) return bad(413)
-    const buf=await request.arrayBuffer()
-    const u8=new Uint8Array(buf)
-    if(u8.length!==length || u8[0]!==255||u8[1]!==216||u8[2]!==255||u8.at(-2)!==255||u8.at(-1)!==217)return bad(422)
-    await bucket.put(path,buf,{httpMetadata:{contentType:"image/jpeg"}})
+    const u8=await readLimited(request,maxImageBytes)
+    if(!u8)return bad(413)
+    if(u8[0]!==255||u8[1]!==216||u8[2]!==255||u8.at(-2)!==255||u8.at(-1)!==217)return bad(422)
+    await bucket.put(path,u8.buffer,{httpMetadata:{contentType:"image/jpeg"}})
   }
   await put(db,owner,change).run()
   const saved=await readRow(db,owner,id)
