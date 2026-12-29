@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { menuFoods, menuSearch, stores } from "../lib/menus/catalog"
+import { brandNames, menuFoods, menuSearch, stores } from "../lib/menus/catalog"
 import { calculate, foodSuggestions, parseFood, resolveQuantity, lookupFood } from "../lib/nutrition"
 import { understandMeal } from "../lib/meals"
 import { entrySchema, base } from "../lib/model"
@@ -100,11 +100,37 @@ test("KFC pieces, pairs and portions stay distinct and a range needs one choice"
   }
 })
 test("Lanzhou noodle sizes, extra beef and eggs keep their individual portions", () => {
+  assert.deepEqual(weights("兰州拉面大碗加肉加蛋"), [650, 50, 50])
+  assert.deepEqual(weights("兰州拉面一碗多加牛肉加蛋"), [500, 50, 50])
+  assert.deepEqual(weights("兰州牛肉面 二细 加一份牛肉 加蛋"), [500, 50, 50])
+  assert.deepEqual(weights("兰州拉面小碗加双份牛肉，一份酱牛肉"), [380, 100, 100])
+  assert.deepEqual(weights("兰州拉面，不加牛肉"), [500])
+  assert.deepEqual(weights("兰州拉面，牛肉一份"), [500, 100])
   assert.deepEqual(weights("兰州拉面店 大碗牛肉面二细加肉加蛋"), [650, 50, 50])
   assert.deepEqual(weights("兰州拉面一小碗、加肉、加个蛋"), [380, 50, 50])
   assert.deepEqual(weights("兰州拉面店牛肉炒饭，半份酱牛肉"), [400, 50])
   assert.deepEqual(weights("兰州牛肉面馆 炒拉面，凉拌黄瓜"), [420, 120])
   assert.deepEqual(weights("兰州拉面店半碗牛肉刀削面"), [260])
+})
+
+test("every menu spelling matches its own shop's default serving", () => {
+  for (const shop of stores) {
+    const brand = brandNames.match(shop.toLowerCase())!.value
+    for (const food of menuSearch(shop)) {
+      const dish = food.name
+        .slice(shop.length)
+        .replace(/（[^（）]*）$/, "")
+        .toLowerCase()
+      const product = brand.items.match(dish)!.value
+      assert.equal(product.variants[0].food.name, food.name)
+      for (const term of product.terms) {
+        const query = shop + (shop === "Insta Shake" ? " " : "") + term
+        const item = one(query)
+        assert.equal(item.food.name, food.name, query)
+        assert.equal(item.g, food.grams, query)
+      }
+    }
+  }
 })
 test("shared hot pot and small dishes handle portions and individual pieces", () => {
   assert.deepEqual(weights("海底捞半份肥牛、虾滑半份、1勺麻酱"), [100, 75, 10])
@@ -184,4 +210,52 @@ test("only explicit combo contents are split, ambiguous boxes need a real quanti
   assert.deepEqual(weights("兰州拉面 牛肉炒饭"), [400])
   assert.deepEqual(weights("星巴克浓缩咖啡"), [30])
   assert.ok(one("星巴克焦糖拿铁").food.name.includes("焦糖拿铁"))
+})
+
+test("restaurant headings keep the menu across a list and release it at a sentence boundary", () => {
+  assert.deepEqual(weights("肯德基早餐，豆浆、油条、皮蛋瘦肉粥"), [300, 65, 320])
+  assert.deepEqual(weights("海底捞午餐，半份肥牛，半份虾滑"), [100, 75])
+  assert.deepEqual(weights("肯德基疯狂星期四，香辣鸡腿堡，蛋挞，辣翅"), [200, 50, 50])
+  assert.deepEqual(weights("星巴克一大杯冰拿铁，1份可颂"), [473, 65])
+  const coffees = order("星巴克，抹茶拿铁，馥芮白；一杯热美式")
+  assert.ok(coffees.slice(0, 2).every((s) => s.food.name.startsWith("星巴克")))
+  assert.equal(coffees[2].g, 250)
+  assert.deepEqual(weights("瑞幸，椰云拿铁，冰美式"), [473, 473])
+  assert.equal(energy("肯德基義式香草紙包雞"), 386)
+  assert.equal(energy("肯德基两块卡啦脆鸡"), 472)
+  assert.equal(energy("肯德基原味蛋塔"), 182)
+  assert.equal(energy("肯德基整切西冷牛排150g"), 183)
+})
+
+test("spaces, quantities and size shorthand preserve the item each count belongs to", () => {
+  assert.deepEqual(weights("麦当劳 巨无霸 中薯 零度可乐"), [220, 109, 443])
+  assert.deepEqual(weights("麦当劳板烧中薯中可"), [192, 109, 443])
+  assert.deepEqual(weights("麦当劳 巨无霸 两份中薯 一杯零度可乐"), [220, 218, 443])
+  assert.deepEqual(weights("麦当劳巨无霸 两个鸡蛋"), [220, 100])
+  assert.deepEqual(weights("肯德基 原味鸡 2个蛋挞"), [87, 100])
+  assert.deepEqual(weights("肯德基 原味鸡两块 蛋挞"), [174, 50])
+  assert.deepEqual(weights("肯德基 原味鸡两块 香辣鸡翅一对 蛋挞两个"), [174, 50, 100])
+  assert.deepEqual(weights("大米先生 小炒肉 半碗米饭 蒸蛋"), [150, 90, 140])
+  assert.equal(energy("麦乐鸡 4块"), 170)
+})
+
+test("a combo count applies to every component and unclear or skipped orders stay whole", () => {
+  assert.deepEqual(weights("麦当劳随心配（麦乐鸡+可乐）"), [82, 443])
+  assert.deepEqual(weights("两份肯德基香辣鸡腿堡套餐（中薯+中可）"), [400, 200, 800])
+  assert.deepEqual(weights("麦当劳巨无霸套餐（大薯 + 大可）×2"), [440, 286, 1284])
+  assert.deepEqual(weights("麦当劳2份巨无霸套餐（中薯+中可）"), [440, 218, 886])
+  assert.deepEqual(weights("半份麦当劳巨无霸套餐（中薯+中可）"), [110, 54.5, 221.5])
+  for (const q of [
+    "没吃麦当劳巨无霸套餐（中薯+中可）",
+    "没有点肯德基全家桶（原味鸡+烤翅）",
+    "麦当劳巨无霸套餐（不要中薯+零度可乐）",
+    "两份麦当劳巨无霸套餐（两份中薯+两杯可乐）",
+    "麦当劳巨无霸套餐（未知新品+中可）",
+    "两份麦当劳巨无霸套餐（中薯+中可）×2",
+  ]) {
+    const result = parseFood(q)
+    assert.equal(result.items.length, 0, q)
+    assert.equal(result.unknown.length, 1, q)
+    assert.doesNotMatch(result.unknown[0], /[\ue000-\uf8ff]/)
+  }
 })

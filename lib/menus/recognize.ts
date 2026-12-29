@@ -14,6 +14,32 @@ const interval =
 const pieceCount = /^([一二两三四五六七八九十\d]+)(?:块|个|只)$/
 export const sharedMeal =
   /套餐|全家桶|分享桶|多人桶|全家餐|双人餐|单人餐|桶餐|超值餐|随心配|多人餐|欢聚桶|桶装炸鸡/
+
+// In a noodle shop "加牛肉" means a topping, not a full cold beef
+// plate. Protect it before the general meal parser treats 加 as a separator.
+export function noodleExtras(input: string) {
+  if (!input.includes("兰州")) return input
+  return input.replace(
+    /(不|没|额外|多|再)?加(?:了|上)?(?:([一二两三四五半双\d]+)?份)?牛?肉(?=$|[\s,、+;。()\d]|加|再|不|和|配)/g,
+    (raw, modifier: string | undefined, amount: string | undefined, at: number) => {
+      const lead = input
+        .slice(0, at)
+        .split(/[。;\n]/)
+        .at(-1)!
+      const index = lead.lastIndexOf("兰州")
+      if (index < 0) return raw
+      const shop = brandNames.match(lead.slice(index))!
+      const order = lead.slice(index + shop.term.length)
+      for (let i = 0; i < order.length; i++) {
+        if (brandNames.match(order.slice(i))) return raw
+      }
+      if (modifier === "不" || modifier === "没") return ""
+      const portion = amount ? (amount === "双" ? "两" : amount) + "份" : ""
+      // A preceding bowl may already have its own size or quantity.
+      return (order.trim() && !/[,、+]\s*$/.test(order) && portion ? "," : "") + portion + "加肉"
+    },
+  )
+}
 function sugarFraction(word: string) {
   if (/^不|^无|^零|^0/.test(word)) return 0
   if (/^(标准|正常|全)/.test(word)) return 1
@@ -76,7 +102,7 @@ function modifier(s: string, spec: Spec) {
   }
   return 0
 }
-function read(s: string, context?: Brand) {
+function start(s: string, context?: Brand) {
   let brand: Brand | undefined, product: Product | undefined
   const spec: Spec = { size: "", sweet: "", amount: "", temp: "" }
   let offset = 0
@@ -106,11 +132,31 @@ function read(s: string, context?: Brand) {
     offset += consumed
   }
   if (!product) return
+  return { spec, product, offset, brand }
+}
+function read(s: string, context?: Brand) {
+  const match = start(s, context)
+  if (!match) return
+  const { product, spec } = match
+  let { offset } = match
   let prefix = spec.amount
   spec.amount = ""
   let printedPieces = ""
   for (let i = 0; i < 12 && offset < s.length; i++) {
     const tail = s.slice(offset)
+    // Preserve the space in "巨无霸 两份薯条" for the portion parser.
+    // A final weight or count such as "麦乐鸡 4块" still belongs here.
+    const space = tail.match(/^\s+/)?.[0]
+    if (space) {
+      const next = tail.slice(space.length)
+      const amount = next.match(count)
+      if (amount) {
+        const rest = next.slice(amount[0].length)
+        const followedByFood =
+          /^[\u4e00-\u9fff]/.test(rest) && !/^(?:装|共|约|热|冰|大杯|中杯|小杯)/.test(rest)
+        if (followedByFood || start(next, product.brand)) break
+      }
+    }
     const ignored = tail.match(/^(?:[\s()·]+|®|pro(?![a-z]))/)?.[0]
     if (ignored) {
       if (ignored.startsWith("pro") && !/高蛋白/.test(product.name)) break
@@ -123,6 +169,15 @@ function read(s: string, context?: Brand) {
         offset += width.length
         continue
       }
+    }
+    // In "巨无霸 中薯 零度可乐" the size and sweetness introduce the
+    // next item. Do not consume them as a customization of the burger.
+    const nextSize = tail.match(size)?.[0]
+    if (nextSize || sweetness.test(tail) || temperature.test(tail)) {
+      const next = start(tail, product.brand)
+      // "大碗" still belongs to the noodles in "兰州拉面大碗加肉".
+      const appliesHere = nextSize && !spec.size && product.variants.some((v) => v.size === nextSize)
+      if (next && (!appliesHere || next.product.variants.some((v) => v.size === nextSize))) break
     }
     if (product.variants.some((v) => v.food.pieces)) {
       const pack = tail.match(/^([一二两三四五六七八九十\d]+)(?:块|只|个)(?:装)?/)
@@ -165,24 +220,42 @@ function read(s: string, context?: Brand) {
   if (spec.temp && variant.food.unit !== "杯" && !/咖啡|奶|饮|茶/.test(product.name)) return
   const food = flavored(product, variant, spec.sweet, !!(chosen || printedPieces))
   if (!food) return
-  return { food, brand: product.brand, offset, prefix, suffix: spec.amount }
+  return { food, brand: product.brand, offset, prefix, suffix: spec.amount, explicitBrand: !!match.brand }
 }
 
-const shortSizes = /([大中小])薯(?:条|(?=$|[\s,。+、;和一二三四两半\d]))/g
+const shortSizes = /([大中小])薯(?:条|(?=$|[\s,。+、;和一二三四两半\d)]|[大中小]?杯?(?:可|零度|无糖|百事)))/g
+
+// Only expand a fully identified order. An explicit count such as 两份
+// qualifies the whole combo, never just the main dish. If the sides also
+// have counts, let the user resolve whether those refer to one or both.
+function combo(head: string, kind: string, body: string, times?: string) {
+  const heading = head.trim()
+  const brand = brandNames.match(heading)
+  const main = heading && heading !== brand?.term ? read(heading) : undefined
+  if (heading && heading !== brand?.term && (!main || main.offset !== heading.length)) return
+  if (main && (kind !== "套餐" || (main.prefix && main.suffix))) return
+  const store = main?.brand || brand?.value
+  if (store && !/^(麦当劳|肯德基)$/.test(store.name)) return
+  const parts = body.split(/[,、+]|和(?!牛)|以及/).map((s) => s.trim())
+  if (parts.length < 2) return
+  const quantity = main && (main.prefix || main.suffix)
+  if (quantity && times) return
+  if (quantity && !/^(?:[一二两三四五六七八九十半]|\d+(?:\.\d+)?)[个份]$/.test(quantity)) return
+  const multiplier = (times || (quantity ? quantity.slice(0, -1) : "1")) + "份"
+  const list = main ? [(quantity ? "" : multiplier) + heading] : []
+  for (const part of parts) {
+    const side = read(part, store)
+    if (!side || side.offset !== part.length || (store && side.brand !== store)) return
+    const specified = side.prefix || side.suffix
+    if (specified && !/^[一1]份$/.test(multiplier)) return
+    list.push((specified ? "" : multiplier) + (side.explicitBrand ? "" : side.brand.name) + part)
+  }
+  return list.join(",")
+}
 export function extractMenu(input: string) {
   const tokens = new Map<string, CatalogFood>()
+  const unresolved = new Map<string, string>()
   const source = input
-    // Only unfold a combo if the order actually lists its components.
-    .replace(
-      /(^|[,、+;\n])\s*(?:[一1]份)?(麦当劳|肯德基|kfc|m记|k记)?([^,、+;()\n]{0,18}?)(套餐|全家桶|分享桶)\s*\(([^()]+)\)/g,
-      (raw, lead: string, brand: string = "", main: string, kind: string, contents: string) => {
-        if (!/[,、+]|和(?!牛)/.test(contents) || /[没不无]含|不要|少了|去掉/.test(main + contents)) return raw
-        if (kind !== "套餐" && main.trim()) return raw
-        if (main && !/(?:堡|巨无霸|板烧|卷|五方|麦满分|麦香鸡|麦香鱼|帕尼尼|原味鸡|鸡腿饭)$/.test(main))
-          return raw
-        return lead + brand + (main ? main + "," : "") + contents
-      },
-    )
     .replace(/(?:吮指)?原味鸡\s*\((?:小?鸡?腿|鸡腿块)\)/g, "吮指原味鸡腿")
     .replace(/(?:吮指)?原味鸡\s*\((鸡胸|胸肉|旁肋|三角|鸡翅|翅膀|腿排|大腿)\)/g, "吮指原味鸡$1")
     .replace(/([一1])盒\s*(?:共|装|含)?\s*([一二两三四五六七八九十\d]+)(个|只|块)装?/g, "$2$3")
@@ -199,6 +272,18 @@ export function extractMenu(input: string) {
     .replace(shortSizes, "$1份薯条")
     .replace(/([小中大])可(?=$|[\s,。+、;和)])/g, "$1杯可乐")
     .replace(
+      /(^|[,、+;。\n])([^,、+;。()\n]{0,48}?)(套餐|全家桶|分享桶|随心配|双人餐|全家餐|欢聚桶)\s*\(([^()\n]*)\)(?:\s*[x×*]\s*(\d+(?:\.\d+)?))?/g,
+      (raw, lead: string, head: string, kind: string, body: string, times?: string) => {
+        const expanded = combo(head, kind, body, times)
+        if (expanded) return lead + expanded
+        // Keep uncertain or negated orders together so a "+" cannot
+        // silently turn the last item into a separate, logged serving.
+        const token = String.fromCharCode(0xec00 + unresolved.size)
+        unresolved.set(token, raw.slice(lead.length))
+        return lead + token
+      },
+    )
+    .replace(
       /[,、]\s*(?=(?:少糖|微糖|半糖|无糖|[一二三四五六七八九\d]分糖|大杯|小杯|中杯|超大杯|少冰|去冰|热的?|冰的?)\s*(?:$|[,、。)]))/g,
       "",
     )
@@ -206,11 +291,11 @@ export function extractMenu(input: string) {
       /兰州(?:牛肉)?拉面\s*(?=(?:[一二两三半\d]+[大小]?[碗份盘])?(?:牛肉炒饭|牛肉炒拉面|炒拉面|炒面|蛋炒饭|炒饭|牛肉盖饭|牛肉面|牛肉拉面|刀削面|牛肉刀削面))/g,
       "兰州",
     )
-    .replace(/(兰州(?:牛肉)?(?:拉面|面))(?:加一份肉|加肉|加牛肉)/g, "$1,兰州加肉")
   let context: Brand | undefined
+  let listBrand: Brand | undefined
   let text = ""
   for (let i = 0; i < source.length;) {
-    if (/[。;\n]/.test(source[i])) context = undefined
+    if (/[。;\n]/.test(source[i])) context = listBrand = undefined
     if (
       /[,、+。;\s\n]/.test(source[i]) ||
       (i > 0 && /[a-z]/.test(source[i - 1]) && /[a-z]/.test(source[i]))
@@ -219,23 +304,35 @@ export function extractMenu(input: string) {
       continue
     }
     const tail = source.slice(i)
-    const hit = read(tail, context)
+    let hit = read(tail, context)
+    // An unbranded coffee following a different drink retains its usual
+    // size, unless the user introduced a whole list with the shop name.
+    if (
+      hit &&
+      context &&
+      context !== listBrand &&
+      /^(星巴克|瑞幸)$/.test(context.name) &&
+      hit.food.unit === "杯" &&
+      !hit.explicitBrand
+    )
+      hit = read(tail)
     if (!hit) {
       const brand = brandNames.match(tail)
-      if (
+      const heading =
         brand &&
-        /^[,、+:]\s*/.test(tail.slice(brand.term.length)) &&
-        read(tail.slice(brand.term.length + 1), brand.value)
-      ) {
-        context = brand.value
-        i += brand.term.length + 1
+        tail
+          .slice(brand.term.length)
+          .match(/^\s*(?:(?:早餐|午餐|晚餐|早饭|午饭|晚饭|加餐|夜宵|疯狂星期四|疯四)\s*)?[,、+:]\s*/)
+      if (brand && heading && read(tail.slice(brand.term.length + heading[0].length), brand.value)) {
+        context = listBrand = brand.value
+        i += brand.term.length + heading[0].length
         continue
       }
       text += source[i++]
       continue
     }
-    // A following unbranded coffee keeps its original generic cup size.
-    context = /^(星巴克|瑞幸)$/.test(hit.brand.name) ? undefined : hit.brand
+    context = hit.brand
+    if (context !== listBrand) listBrand = undefined
     const token = String.fromCharCode(0xe800 + tokens.size)
     tokens.set(token, hit.food)
     const times =
@@ -250,5 +347,6 @@ export function extractMenu(input: string) {
       (_, start: string, kind: string) => start + (kind === "中" ? "1份" : "1" + kind + "份") + "薯条",
     ),
     tokens,
+    unresolved,
   }
 }

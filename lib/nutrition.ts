@@ -2,7 +2,7 @@ import { foodTable } from "./food-table"
 import { foodKey, servingSize, usableFoodName, type LoggedFood } from "./food-portion"
 import { indexFoods, type FamiliarFood } from "./food-memory"
 import { brandNames, menuItem, menuSearch } from "./menus/catalog"
-import { extractMenu, sharedMeal } from "./menus/recognize"
+import { extractMenu, noodleExtras, sharedMeal } from "./menus/recognize"
 import { dishes, inferDish, pantry } from "./cuisine"
 import { numbers } from "./numerals"
 import { pretty, round } from "./date"
@@ -520,10 +520,12 @@ export function parseFood(s: string, personal: LoggedFood[] = []) {
   const items: Serving[] = [],
     pending: FoodQuantity[] = [],
     unknown: string[] = []
-  const normalized = s
-    .replace(/[\ue000-\uf8ff]/g, " ")
-    .normalize("NFKC")
-    .toLowerCase()
+  const normalized = noodleExtras(
+    s
+      .replace(/[\ue000-\uf8ff]/g, " ")
+      .normalize("NFKC")
+      .toLowerCase(),
+  )
     .replace(/^(?:请)?(?:帮我|给我)?(?:记一下|记录一下|记录|记下)\s*/, "")
     .replace(/三文治/g, "三明治")
     .replace(/(汉堡王|必胜客)(?=[一二三四五六七八九十两半\d]+(?:份|块|个))/g, "")
@@ -578,7 +580,11 @@ export function parseFood(s: string, personal: LoggedFood[] = []) {
   for (const [token, drink] of drinksByToken) names.set(token, drink)
   for (const [token, dish] of menu.tokens) names.set(token, dish)
   for (const [token, food] of personalInput.tokens) names.set(token, food)
-  const restored = (s: string) => s.trim().replace(/[\ue000-\uf8ff]/g, (t) => names.get(t)?.name || "")
+  const restored = (s: string) =>
+    s
+      .trim()
+      .replace(/[\uec00-\uefff]/g, (t) => menu.unresolved.get(t) || "")
+      .replace(/[\ue000-\uf8ff]/g, (t) => names.get(t)?.name || "")
   const pieces = input.split(
     /[,，、\n;+；。/]+|(?:以及|和(?!风)|还有|加上|搭配|再来|外加|另外|配了?)|\s+and\s+/,
   )
@@ -612,7 +618,19 @@ export function parseFood(s: string, personal: LoggedFood[] = []) {
       const rest = leftOver(gap.replace(amounts, ""))
       if (rest) partial = true
       for (const q of qs) {
-        if (i < hits.length && clarifiesServing(portions[i]?.[2], q[2], names.get(hits[i][0])))
+        // A space before a count binds it to the following item, e.g.
+        // "巨无霸 两份薯条". A space after it still means "原味鸡两块 蛋挞".
+        if (
+          i > 0 &&
+          i < hits.length &&
+          !portions[i] &&
+          qs.length === 1 &&
+          names.get(hits[i - 1][0])?.menu &&
+          /^\s/.test(gap) &&
+          gap.trimStart() === q[0]
+        )
+          portions[i] = q
+        else if (i < hits.length && clarifiesServing(portions[i]?.[2], q[2], names.get(hits[i][0])))
           portions[i] = q
         else if (i > 0 && !portions[i - 1]) portions[i - 1] = q
         else if (i < hits.length && !portions[i]) portions[i] = q

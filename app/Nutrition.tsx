@@ -950,7 +950,7 @@ function FoodChoices({
   const [page, setPage] = useState(0)
   const brand = brandNames.match(foodKey(query))?.value.name
   const results = useMemo(
-    () => foodSuggestions(query, history, brand ? 160 : query ? 10 : 6),
+    () => foodSuggestions(query, history, brand ? Infinity : query ? 10 : 6),
     [query, history, brand],
   )
   const pageSize = 6
