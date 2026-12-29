@@ -2,33 +2,12 @@
 // authentication path and the generated D1 migrations. Run after build.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { Miniflare } from "miniflare"
-import { readFileSync, readdirSync } from "node:fs"
-import { join, resolve } from "node:path"
+import { createWorker } from "./production.mjs"
 import { createHash, randomUUID } from "node:crypto"
-const root=resolve("dist/server")
-function esm(dir){
-  return readdirSync(dir,{withFileTypes:true}).flatMap(e=>{
-    const path=join(dir,e.name)
-    if(e.isDirectory())return esm(path)
-    if(!e.name.endsWith(".js"))return []
-    return [{type:"ESModule",path}]
-  })
-}
+import { readFileSync } from "node:fs"
 test("production artifact authenticates, serves and persists an isolated journal",async(t)=>{
-  const files=esm(root).sort((a,b)=>a.path===join(root,"index.js")?-1:b.path===join(root,"index.js")?1:0)
-  const mf=new Miniflare({
-    modules:files,modulesRoot:root,compatibilityDate:"2026-05-01",compatibilityFlags:["nodejs_compat"],
-    d1Databases:["DB"],r2Buckets:["BUCKET"],cf:false,verbose:false,
-  })
+  const mf=await createWorker()
   t.after(()=>mf.dispose())
-  const db=await mf.getD1Database("DB")
-  for(const file of readdirSync("drizzle").filter(x=>x.endsWith(".sql")).sort()){
-    const sql=readFileSync("drizzle/"+file,"utf8")
-    for(const statement of sql.split("--> statement-breakpoint")){
-      if(statement.trim())await db.prepare(statement.trim()).run()
-    }
-  }
   const id="fixture-site-owner"
   const key=createHash("sha256").update("gymhack:"+id).digest("hex")
   const rootUrl="https://fitness-test.example"
