@@ -154,7 +154,7 @@ function ProfileEditor({
           ))}
         </select>
       </label>
-      <div className="field">
+      <div className="field direction-row">
         <span>训练目标</span>
         <div className="segmented" role="group" aria-label="训练目标">
           {(Object.keys(directions) as Profile["goal"][]).map((key) => (

@@ -153,17 +153,22 @@ export function parseFood(s: string) {
 export function mealPreview(foods: Food[], date: string, items: FoodItem[], editing?: string) {
   return totals([...foods.filter((e) => e.date === date && e.id !== editing), ...items])
 }
+// Match the displayed total before subtracting. At half a kcal, rounding
+// the difference instead would put the saved amount 1 kcal above its preview.
+export function remainingKcal(target: number, logged: number) {
+  return target - Math.round(logged)
+}
 export function nutritionNotes(day: Pick<FoodItem, "protein" | "fiber" | "kcal">, prefs: Goals) {
-  const diff = (k: "kcal" | "protein" | "fiber") => round(prefs[k] - day[k])
+  const diff = (k: "protein" | "fiber") => round(prefs[k] - round(day[k]))
+  const left = remainingKcal(prefs.kcal, day.kcal)
   const messages: string[] = []
-  if (diff("kcal") < 0)
-    messages.push("已记录热量比目标多 " + pretty(-diff("kcal"), 0) + " 千卡，留意份量和烹调用油。")
+  if (left < 0) messages.push("已记录热量比目标多 " + Math.abs(left) + " 千卡，留意份量和烹调用油。")
   if (diff("protein") > 0)
     messages.push(
       "距蛋白质目标还有 " +
         pretty(diff("protein")) +
         " g，" +
-        (diff("kcal") > 0 ? "可考虑鸡蛋、豆腐或无糖酸奶。" : "下次可用瘦肉或豆腐替换部分高脂食物。"),
+        (left > 0 ? "可考虑鸡蛋、豆腐或无糖酸奶。" : "下次可用瘦肉或豆腐替换部分高脂食物。"),
     )
   if (diff("fiber") > 0)
     messages.push("膳食纤维还差 " + pretty(diff("fiber")) + " g，下一餐可用豆类或全谷物替换部分精制主食。")

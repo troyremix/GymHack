@@ -34,6 +34,7 @@ import { directions, goalNames, goalsForDay, nutrients, type Goals } from "../li
 import {
   calculate,
   mealPreview,
+  remainingKcal,
   lookupFood,
   nutritionNotes,
   parseFood,
@@ -80,7 +81,7 @@ function KcalMeter({ value, max }: { value: number; max: number }) {
             cx="71"
             cy="71"
             r="60"
-            stroke={value > max ? "#ee884d" : "#b3ec36"}
+            stroke={Math.round(value) > max ? "#ee884d" : "#b3ec36"}
             strokeWidth="11"
             strokeLinecap="round"
             strokeDasharray={perimeter + " " + perimeter}
@@ -154,7 +155,7 @@ function DailyBreakdown({
 export function NutritionCard({ detail = false }: { detail?: boolean }) {
   const { prefs, open, date, today, go } = useApp()
   const { macros, meals, goals } = useConsumed()
-  const remaining = Math.round(goals.kcal - macros.kcal)
+  const remaining = remainingKcal(goals.kcal, macros.kcal)
   const remainingText = remaining > 0 ? "还剩" : remaining < 0 ? "超出" : "已达目标"
   const setup = !prefs.goalMode && date === today
   const sample =
@@ -174,10 +175,20 @@ export function NutritionCard({ detail = false }: { detail?: boolean }) {
     <section className="surface nutrition-card">
       <SectionTitle
         action={
-          <button className="text-btn compact-plus" onClick={() => open({ kind: "food" })}>
-            <Plus size={17} />
-            记饮食
-          </button>
+          detail ? (
+            <button
+              className={"text-btn compact-plus" + (setup ? " goal-invite" : "")}
+              onClick={() => open({ kind: "prefs", calculate: setup })}
+            >
+              {setup ? <Calculator size={16} /> : <Settings2 size={16} />}
+              {setup ? "计算我的营养目标" : "调整营养目标"}
+            </button>
+          ) : (
+            <button className="text-btn compact-plus" onClick={() => open({ kind: "food" })}>
+              <Plus size={17} />
+              记饮食
+            </button>
+          )
         }
       >
         {date === today ? "今日营养" : "营养摄入"}
@@ -217,38 +228,35 @@ export function NutritionCard({ detail = false }: { detail?: boolean }) {
       {detail && (
         <>
           <DailyBreakdown goals={goals} macros={macros} count={meals.length} />
+          {date !== today && <p className="past-goals">正在查看当日目标，调整目标会从今天开始生效。</p>}
           {!!(macros.missingCarbs || macros.missingFat) && (
             <p className="incomplete-macros">只统计已知克数。可在用餐明细里补填缺少的碳水或脂肪。</p>
           )}
         </>
       )}
-      {setup ? (
-        <button
-          className="text-btn adjust-goals goal-invite"
-          onClick={() => open({ kind: "prefs", calculate: true })}
-        >
-          <Calculator size={17} />
-          {!detail && sample ? "当前为示例 · " : ""}计算我的营养目标
-        </button>
-      ) : detail ? (
-        <button className="text-btn adjust-goals" onClick={() => open({ kind: "prefs" })}>
-          <Settings2 size={17} />
-          {date === today ? "调整营养目标" : "调整目标 · 从今天生效"}
-        </button>
-      ) : (
-        <button className="nutrition-foot" onClick={() => go("food")}>
-          <span>
-            {meals.length
-              ? "已记 " +
-                meals.length +
-                " 项 · " +
-                remainingText +
-                (remaining ? " " + Math.abs(remaining) + " 千卡" : "")
-              : "查看饮食记录"}
-          </span>
-          <ChevronRight size={17} />
-        </button>
-      )}
+      {!detail &&
+        (setup ? (
+          <button
+            className="text-btn adjust-goals goal-invite"
+            onClick={() => open({ kind: "prefs", calculate: true })}
+          >
+            <Calculator size={17} />
+            {sample ? "当前为示例 · " : ""}计算我的营养目标
+          </button>
+        ) : (
+          <button className="nutrition-foot" onClick={() => go("food")}>
+            <span>
+              {meals.length
+                ? "已记 " +
+                  meals.length +
+                  " 项 · " +
+                  remainingText +
+                  (remaining ? " " + Math.abs(remaining) + " 千卡" : "")
+                : "查看饮食记录"}
+            </span>
+            <ChevronRight size={17} />
+          </button>
+        ))}
     </section>
   )
 }
@@ -460,8 +468,9 @@ function asDraft(item?: FoodItem): FoodDraft {
     fat: item?.fat?.toString() ?? "",
   }
 }
+const hasValue = (v: string) => v !== "" && Number.isFinite(Number(v))
 function fromMacros(d: FoodDraft) {
-  return [d.protein, d.carbs, d.fat].every((v) => v !== "" && Number.isFinite(Number(v)))
+  return [d.protein, d.carbs, d.fat].every(hasValue)
     ? round(4 * Number(d.protein) + 4 * Number(d.carbs) + 9 * Number(d.fat))
     : undefined
 }
@@ -469,11 +478,11 @@ function fromDraft(d: FoodDraft): FoodItem {
   return {
     name: d.name.trim(),
     portion: d.portion.trim() || "1份",
-    kcal: d.kcal ? Number(d.kcal) : (fromMacros(d) ?? 0),
+    kcal: hasValue(d.kcal) ? Number(d.kcal) : (fromMacros(d) ?? 0),
     protein: parseFloat(d.protein) || 0,
     fiber: parseFloat(d.fiber) || 0,
-    carbs: d.carbs ? Number(d.carbs) : undefined,
-    fat: d.fat ? Number(d.fat) : undefined,
+    carbs: hasValue(d.carbs) ? Number(d.carbs) : undefined,
+    fat: hasValue(d.fat) ? Number(d.fat) : undefined,
   }
 }
 function DraftFields({ draft, update }: { draft: FoodDraft; update: (d: FoodDraft) => void }) {
@@ -642,6 +651,9 @@ export function FoodPanel({
   const quick = mode === "快速估算"
   const proteinAmount = parseFloat(grams) || 0
   const onlyProtein = !!protein && !entry && !initial
+  const customKcal = manualKcal && hasValue(draft.kcal)
+  const autoKcal = round(proteinAmount * 4)
+  const hasExtraEnergy = customKcal && Number(draft.kcal) !== autoKcal
   const items: FoodItem[] = quick
     ? servings.map(calculate)
     : [
@@ -651,9 +663,9 @@ export function FoodPanel({
               portion: pretty(proteinAmount) + "g 蛋白质",
               protein: proteinAmount,
               fiber: 0,
-              carbs: manualKcal ? undefined : 0,
-              fat: manualKcal ? undefined : 0,
-              kcal: manualKcal ? Number(draft.kcal) || 0 : proteinAmount * 4,
+              carbs: hasExtraEnergy ? undefined : 0,
+              fat: hasExtraEnergy ? undefined : 0,
+              kcal: customKcal ? Number(draft.kcal) : autoKcal,
             }
           : fromDraft(draft),
       ]
@@ -661,8 +673,8 @@ export function FoodPanel({
   const allFoods = useMemo(() => byKind(entries, "food"), [entries])
   const projected = mealPreview(allFoods, when, items, entry?.id)
   const goal = goalsForDay(prefs, when)
-  const left = goal.kcal - Math.round(projected.kcal)
-  const need = round(goal.protein - projected.protein)
+  const left = remainingKcal(goal.kcal, projected.kcal)
+  const need = round(goal.protein - round(projected.protein))
   async function submit() {
     if (quick && servings.some((s) => !(s.g > 0 && s.g <= 10000))) {
       setIssue("请检查每种食物的克数")
@@ -676,7 +688,11 @@ export function FoodPanel({
       setIssue("请输入本次摄入的蛋白质克数")
       return
     }
-    if (!quick && !onlyProtein && !draft.kcal && fromMacros(draft) === undefined) {
+    if (onlyProtein && customKcal && Number(draft.kcal) === 0) {
+      setIssue("请核对蛋白质热量，留空可自动计算")
+      return
+    }
+    if (!quick && !onlyProtein && !hasValue(draft.kcal) && fromMacros(draft) === undefined) {
       setIssue("请填写总热量，或填全蛋白质、碳水和脂肪克数")
       return
     }
@@ -815,7 +831,8 @@ export function FoodPanel({
             <Numeric
               label="本次总热量"
               suffix="千卡"
-              value={manualKcal ? draft.kcal : pretty(proteinAmount * 4)}
+              placeholder={pretty(autoKcal)}
+              value={manualKcal ? draft.kcal : pretty(autoKcal)}
               set={(v) => {
                 setManualKcal(true)
                 update({ ...draft, kcal: v })

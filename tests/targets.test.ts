@@ -9,7 +9,7 @@ import {
   type Goals,
 } from "../lib/targets"
 import { base, defaultPrefs, entrySchema, totals, type Food, type Preferences } from "../lib/model"
-import { calculate, foods, mealPreview, parseFood } from "../lib/nutrition"
+import { calculate, foods, mealPreview, parseFood, remainingKcal, nutritionNotes } from "../lib/nutrition"
 
 const adult: Profile = {
   age: 30,
@@ -178,4 +178,13 @@ test("USDA macros, partial older logs and changing the meal date do not create p
   assert.equal(mealPreview(list, date, items, legacy.id).kcal, 845)
   assert.equal(mealPreview(list, date, items).kcal, 1065)
   assert.equal(mealPreview(list, other.date, items, legacy.id).kcal, 805)
+})
+
+test("a half-calorie portion has the same balance in the meter, insights and meal preview", () => {
+  assert.equal(remainingKcal(2200, 247.5), 1952)
+  assert.equal(remainingKcal(2200, 2200.5), -1)
+  assert.equal(remainingKcal(2200, 2200.4), 0)
+  const intake = { kcal: 2200.4, protein: 120, fiber: 25 }
+  assert.match(nutritionNotes(intake, defaultPrefs)[0], /达到/)
+  assert.match(nutritionNotes({ ...intake, kcal: 2200.5 }, defaultPrefs)[0], /多 1 千卡/)
 })
