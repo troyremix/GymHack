@@ -21,5 +21,6 @@ next-env.d.ts
 test-results/
 playwright-report/
 
-# Only the reproducible blank plist belongs in version control.
+# Never commit a configured Shortcut. The only exception is the signed, empty-key release.
 *.shortcut
+!/public/GymHack 健康同步.shortcut
