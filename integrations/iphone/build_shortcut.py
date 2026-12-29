@@ -5,11 +5,12 @@ automation is installed here. Pick a trigger in Shortcuts after the first run.
 """
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
+import json
 import plistlib
 import sys
 
 ENDPOINT = "https://gymhack-health-in.vernalbarge4.chatgpt.site/sync"
-TYPES = {"bodyMass": "Weight", "rhr": "Resting Heart Rate", "vo2": "VO2 Max"}
+TYPES = json.loads(Path(__file__).with_name("health-types.json").read_text(encoding="utf-8"))
 
 
 def identity(tag):
@@ -51,28 +52,45 @@ def build():
 
     key = action("gettext", "Text", WFTextActionText="")
     action("comment", WFCommentActionText=(
-        "GymHack · 只把体重、静息心率与心肺适能的最新数值、单位和测量时间发送到 GymHack 接收端。"
+        "GymHack · 第 2 版。只读取体重、静息心率和心肺适能。若系统询问步数权限，请勿授权。"
+        "先在本机核对样本类型，再发送三项指标的类型、数值、单位和测量时间。"
         "首项文本是配对密钥，请勿分享设置后的指令。"
     ))
     body = ["{"]
-    for name, kind in TYPES.items():
+    for name, spec in TYPES.items():
+        # Match the two bounded rows in an iPhone Find Health Samples export.
+        # A Type-only filter may reopen as the default Steps query. Break
+        # implicit input chaining before each independent Health lookup.
+        action("nothing", "Nothing")
         filter_type = {
             "Bounded": True, "Removable": False, "Operator": 4, "Property": "Type",
-            "Values": {"Enumeration": token("WFStringSubstitutableState", kind)},
+            "Values": {"Enumeration": token("WFStringSubstitutableState", spec["filter"])},
+        }
+        filter_date = {
+            "Bounded": True, "Removable": False, "Operator": 1001, "Property": "Start Date",
+            "Values": {"Number": "3650", "Unit": 16},
         }
         sample = action(
             "filter.health.quantity", "Health Samples",
             WFContentItemFilter=token("WFContentPredicateTableTemplate", {
                 "WFActionParameterFilterPrefix": 1, "WFContentPredicateBoundedDate": False,
-                "WFActionParameterFilterTemplates": [filter_type],
+                "WFActionParameterFilterTemplates": [filter_type, filter_date],
             }),
             WFContentItemLimitEnabled=True, WFContentItemLimitNumber=1,
             WFContentItemSortProperty="Start Date", WFContentItemSortOrder="Latest First",
-            WFHKSampleFilteringFillMissing=False,
+            **({"WFHKSampleFilteringUnit": spec["unit"]} if "unit" in spec else {}),
         )
         group = identity("found-" + name)
         action("conditional", WFControlFlowMode=0, GroupingIdentifier=group, WFCondition=100,
                WFInput={"Type": "Variable", "Variable": attachment(sample)})
+        actual = action("properties.health.quantity", "Type",
+                        WFContentItemPropertyName="Type", WFInput=attachment(sample))
+        checked = action("text.match", "Matches", text=text(actual),
+                         WFMatchTextPattern="(?i)^\\s*" + spec["pattern"] + "\\s*$",
+                         WFMatchTextCaseSensitive=False)
+        guard = identity("valid-" + name)
+        action("conditional", WFControlFlowMode=0, GroupingIdentifier=guard, WFCondition=100,
+               WFInput={"Type": "Variable", "Variable": attachment(checked)})
         value, unit, start = [
             action("properties.health.quantity", attr,
                    WFContentItemPropertyName=attr, WFInput=attachment(sample))
@@ -80,8 +98,12 @@ def build():
         ]
         stamp = action("format.date", "Formatted Date", WFDate=text(start),
                        WFDateFormatStyle="Custom", WFTimeFormatStyle="None",
-                       WFDateFormat="yyyy-MM-dd HH:mm:ss")
-        action("gettext", "Text", WFTextActionText=text(value, "|", unit, "|", stamp))
+                       WFDateFormat="yyyy-MM-dd HH:mm:ss Z")
+        action("gettext", "Text", WFTextActionText=text(value, "|", unit, "|", stamp, "|", actual))
+        action("conditional", WFControlFlowMode=1, GroupingIdentifier=guard)
+        # Never send a mismatched sample's type, number, unit or date.
+        action("gettext", "Text", WFTextActionText="!type")
+        action("conditional", "If Result", WFControlFlowMode=2, GroupingIdentifier=guard)
         action("conditional", WFControlFlowMode=1, GroupingIdentifier=group)
         action("gettext", "Text", WFTextActionText="")
         line = action("conditional", "If Result", WFControlFlowMode=2, GroupingIdentifier=group)
@@ -99,7 +121,8 @@ def build():
     return {
         "WFWorkflowName": "GymHack 健康同步",
         "WFWorkflowMinimumClientVersion": 1106, "WFWorkflowMinimumClientVersionString": "1106",
-        "WFWorkflowClientVersion": "3036.0.7",
+        "WFWorkflowClientVersion": "5114.0.8.3",
+        "WFWorkflowHasOutputFallback": False, "WFWorkflowHasShortcutInputVariables": False,
         "WFWorkflowIcon": {"WFWorkflowIconGlyphNumber": 59437, "WFWorkflowIconStartColor": 4292093695},
         "WFWorkflowImportQuestions": [{
             "ActionIndex": 0, "ParameterKey": "WFTextActionText", "Category": "Parameter",

@@ -295,10 +295,18 @@ test("paired phone → relay → private production writer recalculates once, pr
   assert.deepEqual(await (await api("shortcut", "GET", null, headersFor("other"))).json(), { paired: false })
   assert.equal((await entries()).length, 1)
   assert.deepEqual(await preferences(), prefs)
+  const steps = "123|count|" + day + " 07:30:00"
+  for (const marker of [steps, "!type"]) {
+    const rejected = await send(key, { vo2: marker, bodyMass: marker, rhr: marker })
+    assert.equal(rejected.status, 422)
+    assert.equal((await status()).invalid, 3)
+    assert.equal((await entries()).length, 1)
+    assert.deepEqual(await preferences(), prefs)
+  }
   const samples = {
-    bodyMass: "82｜公斤｜" + day.replaceAll("-", "/") + " 上午8:11",
-    vo2: "43.4|mL/(kg•min)|" + old + " 3:00:00 PM",
-    rhr: "58|beats/minute|" + day + " 09:12:34",
+    bodyMass: "82｜公斤｜" + day.replaceAll("-", "/") + " 上午8:11 +0000|体重",
+    vo2: "43.4|mL/(kg•min)|" + old + " 3:00:00 PM +0000|VO2 Max",
+    rhr: "58|beats/minute|" + day + " 09:12:34 +0000|Resting Heart Rate",
   }
   const received = await send(key, samples)
   assert.equal(received.status, 200)

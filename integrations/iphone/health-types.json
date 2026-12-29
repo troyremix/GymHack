@@ -1,0 +1,16 @@
+{
+  "bodyMass": {
+    "filter": "Weight",
+    "unit": "kg",
+    "pattern": "(?:Weight|Body\\s*(?:Weight|Mass)|体重|體重|体质量|體質量|HKQuantityTypeIdentifierBodyMass)"
+  },
+  "rhr": {
+    "filter": "Resting Heart Rate",
+    "unit": "count/min",
+    "pattern": "(?:Resting\\s*Heart\\s*Rate|静息心率|靜息心率|靜止心率|静止心率|休息心率|安靜心率|安静心率|HKQuantityTypeIdentifierRestingHeartRate)"
+  },
+  "vo2": {
+    "filter": "VO2 Max",
+    "pattern": "(?:VO[2₂]\\s*Max|Cardio\\s*Fitness|心肺适能|心肺適能|心适能|心適能|心肺功能|有氧适能|有氧適能|最大摄氧量|最大攝氧量|最大耗氧量|最大吸氧量|HKQuantityTypeIdentifierVO2Max)"
+  }
+}

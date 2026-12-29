@@ -1,6 +1,7 @@
 import { pad, round, validDay } from "./date"
 import { type Health, type Metric, metricKeys, metrics } from "./model"
 import { makeHealth } from "./health"
+import healthTypes from "../integrations/iphone/health-types.json"
 
 export const shortcutURL = "https://gymhack-health-in.vernalbarge4.chatgpt.site/sync"
 
@@ -170,6 +171,9 @@ function sampleValue(metric: Metric, raw: string, unit: string) {
 }
 
 const keys = new Set([...metricKeys, "weight"].flatMap((k) => [k, k + "Unit", k + "Date"]))
+const expectedTypes = new Map(
+  Object.entries(healthTypes).map(([key, spec]) => [key, new RegExp("^" + spec.pattern + "$", "i")] as const),
+)
 const scalar = (v: unknown) => (typeof v === "number" || typeof v === "string" ? clean(String(v)) : "")
 export type ShortcutBatch = { rows: Health[]; invalid: number; diagnostics?: string }
 // A daily sample is never dated using the arrival time. VO2 max in particular
@@ -196,13 +200,30 @@ export function parseShortcut(
     const raw = scalar(obj[k])
     if (!raw) continue
     const parts = raw.split("|").map((s) => s.trim())
-    const grouped = parts.length === 3
+    // The second signed release checks Type on the phone before reading a
+    // value. Re-check it here. A mismatched query sends only a fixed marker.
+    const typed = parts.length === 4
+    const grouped = parts.length === 3 || typed
     if ((parts.length !== 1 && !grouped) || (grouped && (k + "Date" in obj || k + "Unit" in obj))) {
       errors.push(metric + ":fields:" + pattern(raw))
       continue
     }
     const unit = grouped ? parts[1] : scalar(obj[k + "Unit"])
     const date = grouped ? parts[2] : scalar(obj[k + "Date"])
+    if (raw === "!type" || (typed && !expectedTypes.get(metric)?.test(parts[3]))) {
+      errors.push(metric + ":typeMismatch")
+      continue
+    }
+    // A bare count is not a heart rate. In particular, older shortcuts
+    // can accidentally return a Steps query for all three measurements.
+    if (/^(?:counts?|steps?|步数|步數|步)$/i.test(unit)) {
+      errors.push(metric + ":count")
+      continue
+    }
+    if (typed && !unit) {
+      errors.push(metric + ":missingUnit")
+      continue
+    }
     const { value, error } = sampleValue(metric, parts[0], unit)
     const stamp = sampleStamp(date, zone)
     if (value === undefined || !stamp) {

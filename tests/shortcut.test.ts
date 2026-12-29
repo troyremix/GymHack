@@ -243,3 +243,61 @@ test("uncertain dates, invalid periods, conflicting units and unsafe target upda
     assert.equal(parse({ bodyMass: raw + today })?.invalid, 1, raw)
   }
 })
+
+test("default Steps is never imported as any of the three requested samples", () => {
+  const steps = "123|count|2026-12-27 07:01:28"
+  const legacy = { bodyMass: steps, rhr: steps, vo2: steps }
+  assert.equal(Buffer.byteLength(JSON.stringify(legacy)), 120)
+  const failed = parse(legacy)
+  assert.deepEqual(failed?.rows, [])
+  assert.equal(failed?.diagnostics, "vo2:count;rhr:count;bodyMass:count")
+  const blocked = parse({ bodyMass: "!type", rhr: "!type", vo2: "!type" })
+  assert.equal(blocked?.invalid, 3)
+  assert.equal(blocked?.diagnostics, "vo2:typeMismatch;rhr:typeMismatch;bodyMass:typeMismatch")
+  for (const sampleType of [
+    "Steps",
+    "步数",
+    "Heart Rate",
+    "",
+    "Weight + Steps",
+    "HKQuantityTypeIdentifierStepCount",
+  ]) {
+    assert.equal(
+      parse({ bodyMass: "75|kg|" + today + "|" + sampleType })?.diagnostics,
+      "bodyMass:typeMismatch",
+    )
+  }
+  assert.equal(parse({ bodyMass: "75||" + today + "|Weight" })?.diagnostics, "bodyMass:missingUnit")
+  assert.equal(parse({ rhr: "60|bpm|" + today + "|Heart Rate" })?.diagnostics, "rhr:typeMismatch")
+})
+
+test("v2 verifies each iOS sample type independently and applies its original zone and unit", () => {
+  const batch = parseShortcut(
+    {
+      bodyMass: "167.5|lb|2026-12-26 23:50:02 +0800|Body Mass",
+      rhr: "65|count/min|2026-12-26 19:05:12 +0000|静息心率",
+      vo2: "44.9|mL/min·kg|2026-10-22 14:40:39 +0800|VO₂ max",
+    },
+    { today, time },
+    "Asia/Shanghai",
+  )
+  assert.equal(batch?.invalid, 0)
+  assert.deepEqual(
+    batch?.rows.map((r) => [r.metric, r.value, r.date, r.sampleTime]),
+    [
+      ["vo2", 44.9, "2026-10-22", "14:40:39"],
+      ["rhr", 65, today, "03:05:12"],
+      ["bodyMass", 75.98, "2026-12-26", "23:50:02"],
+    ],
+  )
+  const mixed = parse({
+    bodyMass: "!type",
+    vo2: "42|mL/kg/min|" + today + "|心肺适能",
+    rhr: "60|bpm|" + today + "|Resting Heart Rate",
+  })
+  assert.equal(mixed?.invalid, 1)
+  assert.deepEqual(
+    mixed?.rows.map((r) => r.metric),
+    ["vo2", "rhr"],
+  )
+})
