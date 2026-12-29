@@ -1,0 +1,13 @@
+node_modules/
+.sites-runtime/
+.wrangler/
+.vinext/
+.next/
+dist/
+drizzle/
+lib/food-table.ts
+next-env.d.ts
+cloudflare-env.d.ts
+outputs/
+test-results/
+package-lock.json

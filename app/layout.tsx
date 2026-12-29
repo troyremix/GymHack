@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react'
-import '@fontsource/barlow/latin-900-italic.css'
-import '@fontsource-variable/dm-sans'
-import './styles.css'
-import './forms.css'
-import './ui.css'
+import type { ReactNode } from "react"
+import "@fontsource/barlow/latin-900-italic.css"
+import "@fontsource-variable/dm-sans"
+import "./styles.css"
+import "./forms.css"
+import "./ui.css"
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

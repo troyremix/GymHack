@@ -1,291 +1,813 @@
 "use client"
-import { useMemo,useState,useEffect } from "react"
+import { useMemo, useState, useEffect } from "react"
 import {
-  Beef, Bell, CalendarPlus, ChevronRight,
-  Fish, Flame, Leaf, Milk, Pill, Plus, Settings2,
-  X, FlaskConical,
+  Beef,
+  Bell,
+  CalendarPlus,
+  ChevronRight,
+  Fish,
+  Flame,
+  Leaf,
+  Milk,
+  Pill,
+  Plus,
+  Settings2,
+  X,
+  FlaskConical,
 } from "lucide-react"
-import { base, byKind, mealForNow, mealNames, supplementNames, totals,
-  type Food, type FoodItem, type Preferences, type Supplement,type Reminder } from "../lib/model"
+import {
+  base,
+  byKind,
+  mealForNow,
+  mealNames,
+  supplementNames,
+  totals,
+  type Food,
+  type FoodItem,
+  type Preferences,
+  type Supplement,
+  type Reminder,
+} from "../lib/model"
 import { calculate, lookupFood, nutritionNotes, parseFood, serving, type Serving } from "../lib/nutrition"
 import { dayKey, pretty, timeOf, validDay } from "../lib/date"
 import { calendar, dueToday, reminderKeys } from "../lib/reminders"
-import { DateCaption,DateField,DeleteButton,ErrorMsg,Numeric,PageHeading,Panel,ProgressLine,SectionTitle, Submit,Tabs, Tick, useApp } from "./shared"
+import {
+  DateCaption,
+  DateField,
+  DeleteButton,
+  ErrorMsg,
+  Numeric,
+  PageHeading,
+  Panel,
+  ProgressLine,
+  SectionTitle,
+  Submit,
+  Tabs,
+  Tick,
+  useApp,
+} from "./shared"
 
-function useConsumed(){
-  const {todayRows,prefs}=useApp()
-  const meals=byKind(todayRows,"food")
-  const macros=totals(meals)
-  const taken=byKind(todayRows,"supp")
-  const done:Reminder[]=[...taken.map(e=>e.name)]
-  if(macros.protein>=prefs.protein)done.push("protein")
-  return {meals,macros,taken,done}
+function useConsumed() {
+  const { todayRows, prefs } = useApp()
+  const meals = byKind(todayRows, "food")
+  const macros = totals(meals)
+  const taken = byKind(todayRows, "supp")
+  const done: Reminder[] = [...taken.map((e) => e.name)]
+  if (macros.protein >= prefs.protein) done.push("protein")
+  return { meals, macros, taken, done }
 }
-function KcalMeter({value,max}:{value:number;max:number}){
-  const ratio=Math.min(value/max,1)
-  const perimeter=2*Math.PI*60
-  return <div className="energy-meter" aria-label={`热量 ${pretty(value,0)} / ${max} 千卡`}>
-    <svg viewBox="0 0 142 142" fill="none" aria-hidden="true">
-      <circle cx="71" cy="71" r="60" stroke="#e9ede5" strokeWidth="11"/>
-      {ratio>0&&<circle cx="71" cy="71" r="60" stroke={value>max?"#ee884d":"#b3ec36"} strokeWidth="11" strokeLinecap="round"
-        strokeDasharray={perimeter+" "+perimeter} strokeDashoffset={perimeter*(1-ratio)} transform="rotate(-90 71 71)"/>}
-      {Array.from({length:60},(_,i)=><path key={i} d="M71 0.8V3.2" transform={`rotate(${i*6} 71 71)`} stroke={i%5?"#cdd2c9":"#a8b29f"} strokeWidth="1.2"/>)}
-    </svg>
-    <div><Flame size={20} fill="#10120e" strokeWidth={1.5}/><b>{pretty(value,0)}</b><span>/ {max} 千卡</span></div>
-  </div>
-}
-export function NutritionCard({detail=false}:{detail?:boolean}){
-  const {prefs,open,date,today,go}=useApp()
-  const {macros,meals}=useConsumed()
-  return <section className="surface nutrition-card">
-    <SectionTitle action={<button className="text-btn compact-plus" onClick={()=>open({kind:"food"})}><Plus size={17}/>记饮食</button>}>{date===today?"今日营养":"营养摄入"}</SectionTitle>
-    <button className="nutrition-visual" onClick={()=>detail?open({kind:"prefs"}):go("food")} aria-label={detail?"修改营养目标":"查看饮食记录"}>
-      <KcalMeter value={macros.kcal} max={prefs.kcal}/>
-      <div className="macro-bars">{(["protein","fiber"] as const).map((k,i)=>
-        <div key={k}><div className="macro-name">{i===0?<Beef size={17}/>:<Leaf size={17}/>}{i===0?"蛋白质":"膳食纤维"}</div>
-          <div className="macro-value"><strong>{pretty(macros[k])}</strong><span>/ {prefs[k]} g</span></div>
-          <ProgressLine amount={macros[k]} max={prefs[k]} tone={i===0?"lime":"orange"}/>
-        </div>)}</div>
-    </button>
-    {detail?<button className="text-btn adjust-goals" onClick={()=>open({kind:"prefs"})}><Settings2 size={17}/>调整营养目标</button>:
-      <button className="nutrition-foot" onClick={()=>go("food")}><span>{meals.length?`已记 ${meals.length} 项 · ${macros.kcal<=prefs.kcal?"还剩":"超出"} ${pretty(Math.abs(prefs.kcal-macros.kcal),0)} 千卡`:"查看饮食记录"}</span><ChevronRight size={17}/></button>}
-  </section>
-}
-
-const icons={protein:Milk,creatine:FlaskConical,fish:Fish,vitamin:Pill}
-function useDue(){
-  const {prefs,date,today}=useApp()
-  const {done}=useConsumed()
-  const [clock,setClock]=useState(Date.now())
-  useEffect(()=>{
-    const refresh=()=>setClock(Date.now())
-    const t=setInterval(refresh,30000)
-    document.addEventListener("visibilitychange",refresh)
-    return ()=>{clearInterval(t);document.removeEventListener("visibilitychange",refresh)}
-  },[])
-  return date===today?dueToday(prefs,done,clock):[]
-}
-export function DueBell(){
-  const due=useDue()
-  if(!due.length)return null
-  const message=due.map(k=>supplementNames[k]).join("、")+"待打卡"
-  return <button className="icon-btn reminder-jump" aria-label={message+"，查看每日打卡"} title={message} onClick={()=>{
-    const target=document.getElementById("check-in")
-    target?.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})
-    target?.focus({preventScroll:true})
-  }}><Bell size={20}/><b>{due.length}</b></button>
-}
-export function Supplements(){
-  const {prefs,open,save,remove,busy,date}=useApp()
-  const {macros,taken,done}=useConsumed()
-  const due=useDue()
-  const toggle=async(key:Supplement)=>{
-    const found=taken.find(e=>e.name===key)
-    if(found){await remove(found,"已取消"+supplementNames[key]+"打卡");return}
-    await save([{entry:{...base(date,"supp:"+date+":"+key),kind:"supp",name:key,amount:prefs.doses[key]}}],supplementNames[key]+"已记录",true)
-  }
-  return <section className="surface supplement-card" id="check-in" tabIndex={-1} aria-label="每日打卡">
-    <SectionTitle action={<button className="icon-btn" aria-label="设置每日提醒" onClick={()=>open({kind:"prefs",reminders:true})}><Bell size={19}/></button>}>
-      每日打卡 <span className="title-count">{done.length}/4</span>
-    </SectionTitle>
-    <div className="check-list">{reminderKeys.map(k=>{
-      const Icon=icons[k],checked=done.includes(k)
-      const record=taken.find(t=>t.name===k)
-      const value=k==="protein"?pretty(macros.protein)+" / "+prefs.protein+" g":record?.amount||(!record&&prefs.doses[k])
-      return <button key={k} className={"check-row "+k+(checked?" checked":"")} disabled={busy} aria-pressed={k!=="protein"?checked:undefined}
-        aria-label={k==="protein"?"记录蛋白质":(checked?"取消打卡":"打卡")+supplementNames[k]} onClick={()=>k==="protein"?open({kind:"food",protein:true}):toggle(k)}>
-        <span className="check-icon"><Icon size={21}/></span>
-        <span className="check-main">{supplementNames[k]}{value&&<small>{value}</small>}</span>
-        <small className={due.includes(k)?"due":""}>{checked?(record?timeOf(record.created):"已达标"):due.includes(k)?"待打卡":prefs.times[k]}</small>
-        {k==="protein"&&!checked?<span className="tick"><Plus size={15}/></span>:<Tick on={checked}/>}
-      </button>
-    })}</div>
-  </section>
-}
-export function FoodPage(){
-  const {date,today,open,prefs}=useApp()
-  const {meals,macros}=useConsumed()
-  return <>
-    <PageHeading title="饮食记录" subtitle={<DateCaption/>} action={<button className="btn primary" onClick={()=>open({kind:"food"})}><Plus size={19}/>记饮食</button>}/>
-    <div className="two-col">
-      <div className="stack">
-        <NutritionCard detail/>
-        <div className="surface insights">
-          <SectionTitle>{date===today?"今日提示":"饮食提示"}</SectionTitle>
-          {!meals.length?<p className="muted">先记下吃过的食物，就能看到距离目标还差多少。</p>:nutritionNotes(macros,prefs).map((n,i)=><p key={i}>{n}</p>)}
-          <small>按已记录的食物估算。烹调用油、调味和品牌会影响结果。</small>
-        </div>
-        <Supplements/>
+function KcalMeter({ value, max }: { value: number; max: number }) {
+  const ratio = Math.min(value / max, 1)
+  const perimeter = 2 * Math.PI * 60
+  return (
+    <div className="energy-meter" aria-label={`热量 ${pretty(value, 0)} / ${max} 千卡`}>
+      <svg viewBox="0 0 142 142" fill="none" aria-hidden="true">
+        <circle cx="71" cy="71" r="60" stroke="#e9ede5" strokeWidth="11" />
+        {ratio > 0 && (
+          <circle
+            cx="71"
+            cy="71"
+            r="60"
+            stroke={value > max ? "#ee884d" : "#b3ec36"}
+            strokeWidth="11"
+            strokeLinecap="round"
+            strokeDasharray={perimeter + " " + perimeter}
+            strokeDashoffset={perimeter * (1 - ratio)}
+            transform="rotate(-90 71 71)"
+          />
+        )}
+        {Array.from({ length: 60 }, (_, i) => (
+          <path
+            key={i}
+            d="M71 0.8V3.2"
+            transform={`rotate(${i * 6} 71 71)`}
+            stroke={i % 5 ? "#cdd2c9" : "#a8b29f"}
+            strokeWidth="1.2"
+          />
+        ))}
+      </svg>
+      <div>
+        <Flame size={20} fill="#10120e" strokeWidth={1.5} />
+        <b>{pretty(value, 0)}</b>
+        <span>/ {max} 千卡</span>
       </div>
-      <section className="surface meal-list">
-        <SectionTitle>用餐明细</SectionTitle>
-        {mealNames.map(m=>{
-          const list=meals.filter(e=>e.meal===m)
-          return <div className="meal" key={m}>
-            <button className="meal-title" onClick={()=>open({kind:"food",meal:m})}><strong>{m}</strong><span>{list.length?pretty(totals(list).kcal,0)+" 千卡":"添加"}</span><Plus size={17}/></button>
-            {list.map(e=><button key={e.id} className="meal-entry" onClick={()=>open({kind:"food",entry:e})}>
-              <div><strong>{e.name}</strong><small>{e.portion} · 蛋白质 {pretty(e.protein)} g · 纤维 {pretty(e.fiber)} g</small></div><span>{pretty(e.kcal,0)} 千卡</span><ChevronRight size={15}/>
-            </button>)}
-          </div>
-        })}
-        <p className="muted">点击已记录的食物可修改份量和营养数据。</p>
-      </section>
     </div>
-  </>
+  )
+}
+export function NutritionCard({ detail = false }: { detail?: boolean }) {
+  const { prefs, open, date, today, go } = useApp()
+  const { macros, meals } = useConsumed()
+  return (
+    <section className="surface nutrition-card">
+      <SectionTitle
+        action={
+          <button className="text-btn compact-plus" onClick={() => open({ kind: "food" })}>
+            <Plus size={17} />
+            记饮食
+          </button>
+        }
+      >
+        {date === today ? "今日营养" : "营养摄入"}
+      </SectionTitle>
+      <button
+        className="nutrition-visual"
+        onClick={() => (detail ? open({ kind: "prefs" }) : go("food"))}
+        aria-label={detail ? "修改营养目标" : "查看饮食记录"}
+      >
+        <KcalMeter value={macros.kcal} max={prefs.kcal} />
+        <div className="macro-bars">
+          {(["protein", "fiber"] as const).map((k, i) => (
+            <div key={k}>
+              <div className="macro-name">
+                {i === 0 ? <Beef size={17} /> : <Leaf size={17} />}
+                {i === 0 ? "蛋白质" : "膳食纤维"}
+              </div>
+              <div className="macro-value">
+                <strong>{pretty(macros[k])}</strong>
+                <span>/ {prefs[k]} g</span>
+              </div>
+              <ProgressLine amount={macros[k]} max={prefs[k]} tone={i === 0 ? "lime" : "orange"} />
+            </div>
+          ))}
+        </div>
+      </button>
+      {detail ? (
+        <button className="text-btn adjust-goals" onClick={() => open({ kind: "prefs" })}>
+          <Settings2 size={17} />
+          调整营养目标
+        </button>
+      ) : (
+        <button className="nutrition-foot" onClick={() => go("food")}>
+          <span>
+            {meals.length
+              ? `已记 ${meals.length} 项 · ${macros.kcal <= prefs.kcal ? "还剩" : "超出"} ${pretty(Math.abs(prefs.kcal - macros.kcal), 0)} 千卡`
+              : "查看饮食记录"}
+          </span>
+          <ChevronRight size={17} />
+        </button>
+      )}
+    </section>
+  )
 }
 
-type FoodDraft = {name:string;portion:string;kcal:string;protein:string;fiber:string}
-function asDraft(item?:FoodItem):FoodDraft{
-  return {name:item?.name||"",portion:item?.portion||"",kcal:item?.kcal.toString()??"",protein:item?.protein.toString()??"",fiber:item?.fiber.toString()??""}
+const icons = { protein: Milk, creatine: FlaskConical, fish: Fish, vitamin: Pill }
+function useDue() {
+  const { prefs, date, today } = useApp()
+  const { done } = useConsumed()
+  const [clock, setClock] = useState(Date.now())
+  useEffect(() => {
+    const refresh = () => setClock(Date.now())
+    const t = setInterval(refresh, 30000)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [])
+  return date === today ? dueToday(prefs, done, clock) : []
 }
-function fromDraft(d:FoodDraft):FoodItem{
-  return {name:d.name.trim(),portion:d.portion.trim()||"1份",kcal:parseFloat(d.kcal)||0,protein:parseFloat(d.protein)||0,fiber:parseFloat(d.fiber)||0}
+export function DueBell() {
+  const due = useDue()
+  if (!due.length) return null
+  const message = due.map((k) => supplementNames[k]).join("、") + "待打卡"
+  return (
+    <button
+      className="icon-btn reminder-jump"
+      aria-label={message + "，查看每日打卡"}
+      title={message}
+      onClick={() => {
+        const target = document.getElementById("check-in")
+        target?.scrollIntoView({
+          block: "center",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        })
+        target?.focus({ preventScroll: true })
+      }}
+    >
+      <Bell size={20} />
+      <b>{due.length}</b>
+    </button>
+  )
 }
-function DraftFields({draft,update}:{draft:FoodDraft;update:(d:FoodDraft)=>void}){
-  return <>
-    <div className="fields pair">
-      <label className="field"><span>食物名称</span><input placeholder="如：便当" value={draft.name} onChange={e=>update({...draft,name:e.target.value})} maxLength={80}/></label>
-      <label className="field"><span>份量</span><input placeholder="1 份" value={draft.portion} onChange={e=>update({...draft,portion:e.target.value})} maxLength={48}/></label>
-    </div>
-    <div className="fields three">
-      <Numeric label="热量" suffix="千卡" value={draft.kcal} set={v=>update({...draft,kcal:v})}/>
-      <Numeric label="蛋白质" suffix="g" value={draft.protein} set={v=>update({...draft,protein:v})}/>
-      <Numeric label="纤维" suffix="g" value={draft.fiber} set={v=>update({...draft,fiber:v})}/>
-    </div>
-    <p className="subtle">填写这份食物的总营养量。同一份数据仅需记录一次，未填的项目按 0 计。</p>
-  </>
-}
-function PortionEditor({item,onChange,onRemove}:{item:Serving;onChange:(i:Serving)=>void;onRemove:()=>void}){
-  const [v,setV]=useState(item.g?pretty(item.g):"")
-  useEffect(()=>{if(Number(v)!==item.g)setV(item.g?pretty(item.g):"")},[item.g])
-  const f=calculate(item)
-  return <div className="portion">
-    <div className="portion-summary"><strong>{f.name}</strong><small>{item.guessed?item.unitLabel+" · 估算":pretty(f.kcal,0)+" 千卡"}</small></div>
-    <div className="portion-input"><input aria-label={f.name+"克数"} inputMode="decimal" value={v} onFocus={e=>e.target.select()}
-      onChange={e=>{const val=e.target.value.replace(",",".");if(/^\d{0,5}(?:\.\d)?$/.test(val)||/^\d+\.$/.test(val)){setV(val);onChange({...item,g:Number(val),guessed:false,unitLabel:""})}}}/><span>g</span></div>
-    <button className="icon-btn" onClick={onRemove} aria-label={"移除"+f.name}><X size={17}/></button>
-  </div>
-}
-export function FoodPanel({initial,entry,protein,meal}:{initial?:FoodItem;entry?:Food;protein?:boolean;meal?:Food["meal"]}){
-  const {date,setDate,close,entries,save,remove,setError,today}=useApp()
-  const [when,setWhen]=useState(entry?.date||date)
-  const [type,setType]=useState<Food["meal"]>(entry?.meal||meal||(protein?"加餐":mealForNow()))
-  const [mode,changeMode]=useState<"快速估算"|"手动填写">(entry||initial||protein?"手动填写":"快速估算")
-  const [draft,update]=useState<FoodDraft>(()=>asDraft(entry||initial||(protein?{name:"蛋白质补充",kcal:0,protein:0,fiber:0,portion:"1份"}:undefined)))
-  const [grams,updateGrams]=useState("")
-  const [text,setText]=useState("")
-  const [servings,changeServings]=useState<(Serving & {picked?:boolean})[]>([])
-  const [unknown,unresolved]=useState<string[]>([])
-  const [accepted,accept]=useState(false)
-  const [issue,setIssue]=useState("")
-  const [manualKcal,setManualKcal]=useState(false)
-  const recent=useMemo(()=>{
-    const unique=new Set<string>()
-    return byKind(entries,"food").filter(e=>{if(unique.has(e.name))return false;unique.add(e.name);return true}).slice(0,5)
-  },[entries])
-  const search=lookupFood(text)
-  function parse(s:string){
-    setText(s);setIssue("");setError("")
-    const r=parseFood(s)
-    changeServings(prev=>[...prev.filter(p=>p.picked),...r.items]);unresolved(r.unknown);accept(false)
+export function Supplements() {
+  const { prefs, open, save, remove, busy, date } = useApp()
+  const { macros, taken, done } = useConsumed()
+  const due = useDue()
+  const toggle = async (key: Supplement) => {
+    const found = taken.find((e) => e.name === key)
+    if (found) {
+      await remove(found, "已取消" + supplementNames[key] + "打卡")
+      return
+    }
+    await save(
+      [
+        {
+          entry: {
+            ...base(date, "supp:" + date + ":" + key),
+            kind: "supp",
+            name: key,
+            amount: prefs.doses[key],
+          },
+        },
+      ],
+      supplementNames[key] + "已记录",
+      true,
+    )
   }
-  function add(s:Serving){
-    changeServings(prev=>[...prev.filter(p=>p.picked),{...s,picked:true}])
-    setText("");unresolved([]);accept(false);setError("")
+  return (
+    <section className="surface supplement-card" id="check-in" tabIndex={-1} aria-label="每日打卡">
+      <SectionTitle
+        action={
+          <button
+            className="icon-btn"
+            aria-label="设置每日提醒"
+            onClick={() => open({ kind: "prefs", reminders: true })}
+          >
+            <Bell size={19} />
+          </button>
+        }
+      >
+        每日打卡 <span className="title-count">{done.length}/4</span>
+      </SectionTitle>
+      <div className="check-list">
+        {reminderKeys.map((k) => {
+          const Icon = icons[k],
+            checked = done.includes(k)
+          const record = taken.find((t) => t.name === k)
+          const value =
+            k === "protein"
+              ? pretty(macros.protein) + " / " + prefs.protein + " g"
+              : record?.amount || (!record && prefs.doses[k])
+          return (
+            <button
+              key={k}
+              className={"check-row " + k + (checked ? " checked" : "")}
+              disabled={busy}
+              aria-pressed={k !== "protein" ? checked : undefined}
+              aria-label={
+                k === "protein" ? "记录蛋白质" : (checked ? "取消打卡" : "打卡") + supplementNames[k]
+              }
+              onClick={() => (k === "protein" ? open({ kind: "food", protein: true }) : toggle(k))}
+            >
+              <span className="check-icon">
+                <Icon size={21} />
+              </span>
+              <span className="check-main">
+                {supplementNames[k]}
+                {value && <small>{value}</small>}
+              </span>
+              <small className={due.includes(k) ? "due" : ""}>
+                {checked
+                  ? record
+                    ? timeOf(record.created)
+                    : "已达标"
+                  : due.includes(k)
+                    ? "待打卡"
+                    : prefs.times[k]}
+              </small>
+              {k === "protein" && !checked ? (
+                <span className="tick">
+                  <Plus size={15} />
+                </span>
+              ) : (
+                <Tick on={checked} />
+              )}
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+export function FoodPage() {
+  const { date, today, open, prefs } = useApp()
+  const { meals, macros } = useConsumed()
+  return (
+    <>
+      <PageHeading
+        title="饮食记录"
+        subtitle={<DateCaption />}
+        action={
+          <button className="btn primary" onClick={() => open({ kind: "food" })}>
+            <Plus size={19} />
+            记饮食
+          </button>
+        }
+      />
+      <div className="two-col">
+        <div className="stack">
+          <NutritionCard detail />
+          <div className="surface insights">
+            <SectionTitle>{date === today ? "今日提示" : "饮食提示"}</SectionTitle>
+            {!meals.length ? (
+              <p className="muted">先记下吃过的食物，就能看到距离目标还差多少。</p>
+            ) : (
+              nutritionNotes(macros, prefs).map((n, i) => <p key={i}>{n}</p>)
+            )}
+            <small>按已记录的食物估算。烹调用油、调味和品牌会影响结果。</small>
+          </div>
+          <Supplements />
+        </div>
+        <section className="surface meal-list">
+          <SectionTitle>用餐明细</SectionTitle>
+          {mealNames.map((m) => {
+            const list = meals.filter((e) => e.meal === m)
+            return (
+              <div className="meal" key={m}>
+                <button className="meal-title" onClick={() => open({ kind: "food", meal: m })}>
+                  <strong>{m}</strong>
+                  <span>{list.length ? pretty(totals(list).kcal, 0) + " 千卡" : "添加"}</span>
+                  <Plus size={17} />
+                </button>
+                {list.map((e) => (
+                  <button key={e.id} className="meal-entry" onClick={() => open({ kind: "food", entry: e })}>
+                    <div>
+                      <strong>{e.name}</strong>
+                      <small>
+                        {e.portion} · 蛋白质 {pretty(e.protein)} g · 纤维 {pretty(e.fiber)} g
+                      </small>
+                    </div>
+                    <span>{pretty(e.kcal, 0)} 千卡</span>
+                    <ChevronRight size={15} />
+                  </button>
+                ))}
+              </div>
+            )
+          })}
+          <p className="muted">点击已记录的食物可修改份量和营养数据。</p>
+        </section>
+      </div>
+    </>
+  )
+}
+
+type FoodDraft = { name: string; portion: string; kcal: string; protein: string; fiber: string }
+function asDraft(item?: FoodItem): FoodDraft {
+  return {
+    name: item?.name || "",
+    portion: item?.portion || "",
+    kcal: item?.kcal.toString() ?? "",
+    protein: item?.protein.toString() ?? "",
+    fiber: item?.fiber.toString() ?? "",
+  }
+}
+function fromDraft(d: FoodDraft): FoodItem {
+  return {
+    name: d.name.trim(),
+    portion: d.portion.trim() || "1份",
+    kcal: parseFloat(d.kcal) || 0,
+    protein: parseFloat(d.protein) || 0,
+    fiber: parseFloat(d.fiber) || 0,
+  }
+}
+function DraftFields({ draft, update }: { draft: FoodDraft; update: (d: FoodDraft) => void }) {
+  return (
+    <>
+      <div className="fields pair">
+        <label className="field">
+          <span>食物名称</span>
+          <input
+            placeholder="如：便当"
+            value={draft.name}
+            onChange={(e) => update({ ...draft, name: e.target.value })}
+            maxLength={80}
+          />
+        </label>
+        <label className="field">
+          <span>份量</span>
+          <input
+            placeholder="1 份"
+            value={draft.portion}
+            onChange={(e) => update({ ...draft, portion: e.target.value })}
+            maxLength={48}
+          />
+        </label>
+      </div>
+      <div className="fields three">
+        <Numeric label="热量" suffix="千卡" value={draft.kcal} set={(v) => update({ ...draft, kcal: v })} />
+        <Numeric
+          label="蛋白质"
+          suffix="g"
+          value={draft.protein}
+          set={(v) => update({ ...draft, protein: v })}
+        />
+        <Numeric label="纤维" suffix="g" value={draft.fiber} set={(v) => update({ ...draft, fiber: v })} />
+      </div>
+      <p className="subtle">填写这份食物的总营养量。同一份数据仅需记录一次，未填的项目按 0 计。</p>
+    </>
+  )
+}
+function PortionEditor({
+  item,
+  onChange,
+  onRemove,
+}: {
+  item: Serving
+  onChange: (i: Serving) => void
+  onRemove: () => void
+}) {
+  const [v, setV] = useState(item.g ? pretty(item.g) : "")
+  useEffect(() => {
+    if (Number(v) !== item.g) setV(item.g ? pretty(item.g) : "")
+  }, [item.g])
+  const f = calculate(item)
+  return (
+    <div className="portion">
+      <div className="portion-summary">
+        <strong>{f.name}</strong>
+        <small>{item.guessed ? item.unitLabel + " · 估算" : pretty(f.kcal, 0) + " 千卡"}</small>
+      </div>
+      <div className="portion-input">
+        <input
+          aria-label={f.name + "克数"}
+          inputMode="decimal"
+          value={v}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => {
+            const val = e.target.value.replace(",", ".")
+            if (/^\d{0,5}(?:\.\d)?$/.test(val) || /^\d+\.$/.test(val)) {
+              setV(val)
+              onChange({ ...item, g: Number(val), guessed: false, unitLabel: "" })
+            }
+          }}
+        />
+        <span>g</span>
+      </div>
+      <button className="icon-btn" onClick={onRemove} aria-label={"移除" + f.name}>
+        <X size={17} />
+      </button>
+    </div>
+  )
+}
+export function FoodPanel({
+  initial,
+  entry,
+  protein,
+  meal,
+}: {
+  initial?: FoodItem
+  entry?: Food
+  protein?: boolean
+  meal?: Food["meal"]
+}) {
+  const { date, setDate, close, entries, save, remove, setError, today } = useApp()
+  const [when, setWhen] = useState(entry?.date || date)
+  const [type, setType] = useState<Food["meal"]>(entry?.meal || meal || (protein ? "加餐" : mealForNow()))
+  const [mode, changeMode] = useState<"快速估算" | "手动填写">(
+    entry || initial || protein ? "手动填写" : "快速估算",
+  )
+  const [draft, update] = useState<FoodDraft>(() =>
+    asDraft(
+      entry ||
+        initial ||
+        (protein ? { name: "蛋白质补充", kcal: 0, protein: 0, fiber: 0, portion: "1份" } : undefined),
+    ),
+  )
+  const [grams, updateGrams] = useState("")
+  const [text, setText] = useState("")
+  const [servings, changeServings] = useState<(Serving & { picked?: boolean })[]>([])
+  const [unknown, unresolved] = useState<string[]>([])
+  const [accepted, accept] = useState(false)
+  const [issue, setIssue] = useState("")
+  const [manualKcal, setManualKcal] = useState(false)
+  const recent = useMemo(() => {
+    const unique = new Set<string>()
+    return byKind(entries, "food")
+      .filter((e) => {
+        if (unique.has(e.name)) return false
+        unique.add(e.name)
+        return true
+      })
+      .slice(0, 5)
+  }, [entries])
+  const search = lookupFood(text)
+  function parse(s: string) {
+    setText(s)
+    setIssue("")
+    setError("")
+    const r = parseFood(s)
+    changeServings((prev) => [...prev.filter((p) => p.picked), ...r.items])
+    unresolved(r.unknown)
+    accept(false)
+  }
+  function add(s: Serving) {
+    changeServings((prev) => [...prev.filter((p) => p.picked), { ...s, picked: true }])
+    setText("")
+    unresolved([])
+    accept(false)
+    setError("")
     setIssue("")
   }
-  const quick=mode==="快速估算"
-  const proteinAmount=parseFloat(grams)||0
-  const onlyProtein=!!protein&&!entry&&!initial
-  const items:FoodItem[]=quick?servings.map(calculate):[onlyProtein?{
-    name:"蛋白质补充",portion:pretty(proteinAmount)+"g 蛋白质",protein:proteinAmount,fiber:0,
-    kcal:manualKcal?Number(draft.kcal)||0:proteinAmount*4,
-  }:fromDraft(draft)]
-  const sum=totals(items)
-  async function submit(){
-    if(quick&&servings.some(s=>!(s.g>0&&s.g<=10000))){setIssue("请检查每种食物的克数");return}
-    if(!items.length||items.some(i=>!i.name||!(i.protein>0||i.fiber>0||i.kcal>0))){setIssue("请填写食物名称和营养数据");return}
-    if(onlyProtein&&!proteinAmount){setIssue("请输入本次摄入的蛋白质克数");return}
-    if(!validDay(when)||when>today){setIssue("请选择今天或之前的日期");return}
-    const patches=items.map(item=>({entry:{...(entry||base(when)),date:when,kind:"food" as const,meal:type,...item}}))
-    if(await save(patches,`已记录 ${pretty(sum.kcal,0)} 千卡 · 蛋白质 ${pretty(sum.protein)} g`,true)){
-      setDate(when);close()
+  const quick = mode === "快速估算"
+  const proteinAmount = parseFloat(grams) || 0
+  const onlyProtein = !!protein && !entry && !initial
+  const items: FoodItem[] = quick
+    ? servings.map(calculate)
+    : [
+        onlyProtein
+          ? {
+              name: "蛋白质补充",
+              portion: pretty(proteinAmount) + "g 蛋白质",
+              protein: proteinAmount,
+              fiber: 0,
+              kcal: manualKcal ? Number(draft.kcal) || 0 : proteinAmount * 4,
+            }
+          : fromDraft(draft),
+      ]
+  const sum = totals(items)
+  async function submit() {
+    if (quick && servings.some((s) => !(s.g > 0 && s.g <= 10000))) {
+      setIssue("请检查每种食物的克数")
+      return
+    }
+    if (!items.length || items.some((i) => !i.name || !(i.protein > 0 || i.fiber > 0 || i.kcal > 0))) {
+      setIssue("请填写食物名称和营养数据")
+      return
+    }
+    if (onlyProtein && !proteinAmount) {
+      setIssue("请输入本次摄入的蛋白质克数")
+      return
+    }
+    if (!validDay(when) || when > today) {
+      setIssue("请选择今天或之前的日期")
+      return
+    }
+    const patches = items.map((item) => ({
+      entry: { ...(entry || base(when)), date: when, kind: "food" as const, meal: type, ...item },
+    }))
+    if (await save(patches, `已记录 ${pretty(sum.kcal, 0)} 千卡 · 蛋白质 ${pretty(sum.protein)} g`, true)) {
+      setDate(when)
+      close()
     }
   }
-  return <Panel title={entry?"编辑饮食":onlyProtein?"记录蛋白质":"记录饮食"} footer={<>
-    <ErrorMsg message={issue}/>
-    {!!items.length&&<div className="sum-line"><strong>{pretty(sum.kcal,0)} 千卡</strong><span>蛋白质 {pretty(sum.protein)} g</span><span>纤维 {pretty(sum.fiber)} g</span></div>}
-    <Submit disabled={quick&&(!servings.length||!!unknown.length&&!accepted)} onClick={submit}>{entry?"保存修改":"保存记录"}</Submit></>}>
-    <div className="stack">
-      {!entry&&!onlyProtein&&<Tabs options={["快速估算","手动填写"] as const} value={mode} set={m=>{changeMode(m);setIssue("")}} label="记录方式"/>}
-      <Tabs options={mealNames} value={type} set={setType} label="用餐时间"/>
-      {quick?<><label className="field"><span>吃了什么？</span><textarea value={text} rows={2} maxLength={600} placeholder="两个鸡蛋，一杯牛奶，半碗米饭" onChange={e=>parse(e.target.value)}/></label>
-        {!!servings.length&&<div className="servings">
-          {servings.map((s,i)=><PortionEditor item={s} key={i+"-"+s.food.id} onChange={next=>changeServings(prev=>prev.map((a,j)=>i===j?next:a))}
-            onRemove={()=>changeServings(prev=>prev.filter((_,j)=>i!==j))}/>)}
-          <small>可直接改克数。数量按常见份量估算，不含额外烹调用油。</small>
-        </div>}
-        {!!unknown.length&&<div className="soft-note warning"><strong>未计入 · {unknown.join("、")}</strong>可修改上方文字，或切换到手动填写。
-          {!!servings.length&&<label className="checkbox"><input type="checkbox" checked={accepted} onChange={e=>accept(e.target.checked)}/>只保存已识别食物</label>}
-        </div>}
-        {!!search.length&&<div className="stack tight"><small className="subtle">{text?"匹配食物":"常用食物"}</small><div className="chips">
-          {search.slice(0,10).map(f=><button className="chip" key={f.name} onClick={()=>add(serving(f))}><Plus size={14}/>{f.name}</button>)}
-        </div></div>}
-        {!!recent.length&&!servings.length&&<div className="stack tight"><small className="subtle">最近吃过 · 点击复用份量</small>
-          <div className="chips">{recent.map(f=><button className="chip" key={f.name} onClick={()=>{update(asDraft(f));changeMode("手动填写")}}>{f.name}</button>)}</div></div>}
-        <p className="subtle">基于 USDA FoodData Central 估算。包装食品请优先参考营养标签。</p>
-      </>:onlyProtein?<><Numeric label="本次蛋白质" value={grams} set={updateGrams} suffix="g" step={5} adjust/>
-        <div className="chips">{[10,15,20,25,30,40].map(n=><button key={n} className="chip" onClick={()=>updateGrams(String(n))}>{n} g</button>)}</div>
-        <Numeric label="本次总热量" suffix="千卡" value={manualKcal?draft.kcal:pretty(proteinAmount*4)} set={v=>{setManualKcal(true);update({...draft,kcal:v})}}/>
-        <p className="soft-note">默认每克蛋白质估算 4 千卡，可按标签修改。请填蛋白质净含量，已记入饮食的部分不用重复填。</p>
-      </>:<DraftFields draft={draft} update={update}/>}
-      <DateField value={when} onChange={setWhen}/>
-      {entry&&<DeleteButton onClick={async()=>{if(await remove(entry))close()}}/>}
-    </div>
-  </Panel>
+  return (
+    <Panel
+      title={entry ? "编辑饮食" : onlyProtein ? "记录蛋白质" : "记录饮食"}
+      footer={
+        <>
+          <ErrorMsg message={issue} />
+          {!!items.length && (
+            <div className="sum-line">
+              <strong>{pretty(sum.kcal, 0)} 千卡</strong>
+              <span>蛋白质 {pretty(sum.protein)} g</span>
+              <span>纤维 {pretty(sum.fiber)} g</span>
+            </div>
+          )}
+          <Submit disabled={quick && (!servings.length || (!!unknown.length && !accepted))} onClick={submit}>
+            {entry ? "保存修改" : "保存记录"}
+          </Submit>
+        </>
+      }
+    >
+      <div className="stack">
+        {!entry && !onlyProtein && (
+          <Tabs
+            options={["快速估算", "手动填写"] as const}
+            value={mode}
+            set={(m) => {
+              changeMode(m)
+              setIssue("")
+            }}
+            label="记录方式"
+          />
+        )}
+        <Tabs options={mealNames} value={type} set={setType} label="用餐时间" />
+        {quick ? (
+          <>
+            <label className="field">
+              <span>吃了什么？</span>
+              <textarea
+                value={text}
+                rows={2}
+                maxLength={600}
+                placeholder="两个鸡蛋，一杯牛奶，半碗米饭"
+                onChange={(e) => parse(e.target.value)}
+              />
+            </label>
+            {!!servings.length && (
+              <div className="servings">
+                {servings.map((s, i) => (
+                  <PortionEditor
+                    item={s}
+                    key={i + "-" + s.food.id}
+                    onChange={(next) => changeServings((prev) => prev.map((a, j) => (i === j ? next : a)))}
+                    onRemove={() => changeServings((prev) => prev.filter((_, j) => i !== j))}
+                  />
+                ))}
+                <small>可直接改克数。数量按常见份量估算，不含额外烹调用油。</small>
+              </div>
+            )}
+            {!!unknown.length && (
+              <div className="soft-note warning">
+                <strong>未计入 · {unknown.join("、")}</strong>可修改上方文字，或切换到手动填写。
+                {!!servings.length && (
+                  <label className="checkbox">
+                    <input type="checkbox" checked={accepted} onChange={(e) => accept(e.target.checked)} />
+                    只保存已识别食物
+                  </label>
+                )}
+              </div>
+            )}
+            {!!search.length && (
+              <div className="stack tight">
+                <small className="subtle">{text ? "匹配食物" : "常用食物"}</small>
+                <div className="chips">
+                  {search.slice(0, 10).map((f) => (
+                    <button className="chip" key={f.name} onClick={() => add(serving(f))}>
+                      <Plus size={14} />
+                      {f.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {!!recent.length && !servings.length && (
+              <div className="stack tight">
+                <small className="subtle">最近吃过 · 点击复用份量</small>
+                <div className="chips">
+                  {recent.map((f) => (
+                    <button
+                      className="chip"
+                      key={f.name}
+                      onClick={() => {
+                        update(asDraft(f))
+                        changeMode("手动填写")
+                      }}
+                    >
+                      {f.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <p className="subtle">基于 USDA FoodData Central 估算。包装食品请优先参考营养标签。</p>
+          </>
+        ) : onlyProtein ? (
+          <>
+            <Numeric label="本次蛋白质" value={grams} set={updateGrams} suffix="g" step={5} adjust />
+            <div className="chips">
+              {[10, 15, 20, 25, 30, 40].map((n) => (
+                <button key={n} className="chip" onClick={() => updateGrams(String(n))}>
+                  {n} g
+                </button>
+              ))}
+            </div>
+            <Numeric
+              label="本次总热量"
+              suffix="千卡"
+              value={manualKcal ? draft.kcal : pretty(proteinAmount * 4)}
+              set={(v) => {
+                setManualKcal(true)
+                update({ ...draft, kcal: v })
+              }}
+            />
+            <p className="soft-note">
+              默认每克蛋白质估算 4 千卡，可按标签修改。请填蛋白质净含量，已记入饮食的部分不用重复填。
+            </p>
+          </>
+        ) : (
+          <DraftFields draft={draft} update={update} />
+        )}
+        <DateField value={when} onChange={setWhen} />
+        {entry && (
+          <DeleteButton
+            onClick={async () => {
+              if (await remove(entry)) close()
+            }}
+          />
+        )}
+      </div>
+    </Panel>
+  )
 }
 
-export function PreferencesPanel({reminders}:{reminders?:boolean}){
-  const {prefs,close,save}=useApp()
-  const [tab,set]=useState<"每日目标"|"提醒设置">(reminders?"提醒设置":"每日目标")
-  const [draft,change]=useState<Preferences>(prefs)
-  const [message,warn]=useState("")
-  const [downloaded,download]=useState(false)
-  const valid=draft.kcal>0&&draft.kcal<=30000&&draft.protein>0&&draft.protein<=1500&&draft.fiber>0&&draft.fiber<=500&&reminderKeys.every(k=>/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.times[k]))
-  const persist=async()=>{
-    if(!valid){warn("请检查每日目标和提醒时间");return false}
-    return save([{entry:{...draft,...base(dayKey(),"preferences")}}],"设置已保存")
+export function PreferencesPanel({ reminders }: { reminders?: boolean }) {
+  const { prefs, close, save } = useApp()
+  const [tab, set] = useState<"每日目标" | "提醒设置">(reminders ? "提醒设置" : "每日目标")
+  const [draft, change] = useState<Preferences>(prefs)
+  const [message, warn] = useState("")
+  const [downloaded, download] = useState(false)
+  const valid =
+    draft.kcal > 0 &&
+    draft.kcal <= 30000 &&
+    draft.protein > 0 &&
+    draft.protein <= 1500 &&
+    draft.fiber > 0 &&
+    draft.fiber <= 500 &&
+    reminderKeys.every((k) => /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.times[k]))
+  const persist = async () => {
+    if (!valid) {
+      warn("请检查每日目标和提醒时间")
+      return false
+    }
+    return save([{ entry: { ...draft, ...base(dayKey(), "preferences") } }], "设置已保存")
   }
-  function exportCalendar(){
-    if(!valid){warn("请检查每日目标和提醒时间");return}
-    const file=new Blob([calendar(draft)],{type:"text/calendar;charset=utf-8"})
-    const url=URL.createObjectURL(file)
-    const el=document.createElement("a")
-    el.href=url;el.download="GymHack-每日提醒.ics";document.body.appendChild(el);el.click();el.remove()
-    setTimeout(()=>URL.revokeObjectURL(url),60000)
+  function exportCalendar() {
+    if (!valid) {
+      warn("请检查每日目标和提醒时间")
+      return
+    }
+    const file = new Blob([calendar(draft)], { type: "text/calendar;charset=utf-8" })
+    const url = URL.createObjectURL(file)
+    const el = document.createElement("a")
+    el.href = url
+    el.download = "GymHack-每日提醒.ics"
+    document.body.appendChild(el)
+    el.click()
+    el.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
     download(true)
   }
-  return <Panel title="目标与提醒" footer={<><ErrorMsg message={message}/><Submit onClick={async()=>{if(await persist())close()}}>保存设置</Submit></>}>
-    <div className="stack">
-      <Tabs options={["每日目标","提醒设置"] as const} value={tab} set={set} label="设置内容"/>
-      {tab==="每日目标"?<>
-        <p className="muted">这些是可修改的参考目标。请按你的训练量、体重与饮食安排填写。</p>
-        {(["kcal","protein","fiber"] as const).map((key,i)=> <Numeric key={key} adjust integer value={String(draft[key]||"")} label={["热量","蛋白质","膳食纤维"][i]}
-          suffix={i?"g":"千卡"} step={[100,5,1][i]} min={1} set={s=>change({...draft,[key]:Number(s)})}/>)}
-        <button className="line-button" onClick={()=>set("提醒设置")}><Bell size={18}/><span>补剂用量和提醒时间</span><ChevronRight size={17}/></button>
-      </>:<>
-        <p className="muted">到点还没记的项目会标橙。点首页的铃铛就能打卡。补剂用量可留空，或按自己的产品说明填写。</p>
-        {reminderKeys.map(key=><div key={key} className="reminder-input">
-          <strong>{supplementNames[key]}</strong>
-          {key!=="protein"?<input aria-label={supplementNames[key]+"用量"} maxLength={32} value={draft.doses[key]} placeholder="用量（选填）" onChange={e=>change({...draft,doses:{...draft.doses,[key]:e.target.value}})}/>:<small>目标 {draft.protein} g</small>}
-          <input aria-label={supplementNames[key]+"提醒时间"} type="time" step={60} value={draft.times[key]} onChange={e=>{download(false);change({...draft,times:{...draft.times,[key]:e.target.value.slice(0,5)}})}}/>
-        </div>)}
-        <div className="soft-note"><strong>网页关闭后也提醒</strong>
-          <span>下载日历文件后，在系统日历中添加全部 4 项并允许日历通知。打卡不会取消日历通知，更新时间后请先移除旧的重复日程。</span>
-          <button className="btn light" onClick={exportCalendar}><CalendarPlus size={18}/>下载每日提醒 .ics</button>
-          {downloaded&&<small>若 Safari 没有打开日历，可从「文件」中打开，或把附件发送到自己的 Apple 邮件后点开添加。</small>}
-        </div>
-      </>}
-    </div>
-  </Panel>
+  return (
+    <Panel
+      title="目标与提醒"
+      footer={
+        <>
+          <ErrorMsg message={message} />
+          <Submit
+            onClick={async () => {
+              if (await persist()) close()
+            }}
+          >
+            保存设置
+          </Submit>
+        </>
+      }
+    >
+      <div className="stack">
+        <Tabs options={["每日目标", "提醒设置"] as const} value={tab} set={set} label="设置内容" />
+        {tab === "每日目标" ? (
+          <>
+            <p className="muted">这些是可修改的参考目标。请按你的训练量、体重与饮食安排填写。</p>
+            {(["kcal", "protein", "fiber"] as const).map((key, i) => (
+              <Numeric
+                key={key}
+                adjust
+                integer
+                value={String(draft[key] || "")}
+                label={["热量", "蛋白质", "膳食纤维"][i]}
+                suffix={i ? "g" : "千卡"}
+                step={[100, 5, 1][i]}
+                min={1}
+                set={(s) => change({ ...draft, [key]: Number(s) })}
+              />
+            ))}
+            <button className="line-button" onClick={() => set("提醒设置")}>
+              <Bell size={18} />
+              <span>补剂用量和提醒时间</span>
+              <ChevronRight size={17} />
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="muted">
+              到点还没记的项目会标橙。点首页的铃铛就能打卡。补剂用量可留空，或按自己的产品说明填写。
+            </p>
+            {reminderKeys.map((key) => (
+              <div key={key} className="reminder-input">
+                <strong>{supplementNames[key]}</strong>
+                {key !== "protein" ? (
+                  <input
+                    aria-label={supplementNames[key] + "用量"}
+                    maxLength={32}
+                    value={draft.doses[key]}
+                    placeholder="用量（选填）"
+                    onChange={(e) => change({ ...draft, doses: { ...draft.doses, [key]: e.target.value } })}
+                  />
+                ) : (
+                  <small>目标 {draft.protein} g</small>
+                )}
+                <input
+                  aria-label={supplementNames[key] + "提醒时间"}
+                  type="time"
+                  step={60}
+                  value={draft.times[key]}
+                  onChange={(e) => {
+                    download(false)
+                    change({ ...draft, times: { ...draft.times, [key]: e.target.value.slice(0, 5) } })
+                  }}
+                />
+              </div>
+            ))}
+            <div className="soft-note">
+              <strong>网页关闭后也提醒</strong>
+              <span>
+                下载日历文件后，在系统日历中添加全部 4
+                项并允许日历通知。打卡不会取消日历通知，更新时间后请先移除旧的重复日程。
+              </span>
+              <button className="btn light" onClick={exportCalendar}>
+                <CalendarPlus size={18} />
+                下载每日提醒 .ics
+              </button>
+              {downloaded && (
+                <small>
+                  若 Safari 没有打开日历，可从「文件」中打开，或把附件发送到自己的 Apple 邮件后点开添加。
+                </small>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </Panel>
+  )
 }
