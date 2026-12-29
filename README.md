@@ -9,7 +9,7 @@
 1. 点右上角设置里的「自动计算」，或从「饮食 → 计算我的营养目标」进入。选择生理性别，填写年龄、身高和体重，选平时的活动量及减脂、维持或增肌。预览满意后点「应用目标」。首次打开时的 2200 千卡等数值是示例。
 2. 到「提醒设置」确认时间。补剂用量留空也可以打卡。需要锁屏提醒时，下载日历文件并添加到系统日历，允许日历通知。
 3. 回到「今日」点 **语音记录**，允许麦克风和语音识别，试着说「卧推八十公斤，三组，每组八次」。识别清楚后自动入账，有歧义时会先让你核对。可点「撤销」，也可以展开动作编辑某组。
-4. 如果使用 iPhone，在「健康 → 每日同步」生成密钥，点「复制密钥并下载快捷指令」。也可直接[下载已签名的文件](https://raw.githubusercontent.com/troyremix/GymHack/a5a041ef23d4f96019989a8018bf2bdd24a93b62/public/GymHack%20%E5%81%A5%E5%BA%B7%E5%90%8C%E6%AD%A5.shortcut)。打开后粘贴一次密钥并授权。详见 [iPhone 同步说明](integrations/iphone/README.md)。
+4. 如果使用 iPhone，在「健康 → 每日同步」生成密钥，点「复制密钥并下载快捷指令」。也可直接[下载已签名的文件](https://raw.githubusercontent.com/troyremix/GymHack/6914245a30ff2caacdb43dae3301519d5f291fa8/public/GymHack%20%E5%81%A5%E5%BA%B7%E5%90%8C%E6%AD%A5.shortcut)。打开后粘贴一次密钥并授权。详见 [iPhone 同步说明](integrations/iphone/README.md)。
 5. 确认右上角显示「已同步」再切换设备。点云图标可以检查待同步数量或手动重试。
 
 ### 训练时怎么说

@@ -51,6 +51,9 @@ const causes = new Map([
   ["number", "无法识别数值"],
   ["range", "数值超出范围，请核对单位"],
   ["unit", "无法识别单位"],
+  ["missingUnit", "缺少计量单位"],
+  ["count", "收到计数单位，可能误选了步数"],
+  ["typeMismatch", "手机已拦截类型不符的样本"],
   ["conflict", "数值和所选单位不一致"],
   ["missingDate", "缺少测量日期"],
   ["date", "无法识别测量时间"],
@@ -124,12 +127,12 @@ function CopyField({ value, title, secret = false }: { value: string; title?: st
 const filename = label + ".shortcut"
 const fileURL = "/" + encodeURIComponent(filename)
 const fallbackURL =
-  "https://raw.githubusercontent.com/troyremix/GymHack/a5a041ef23d4f96019989a8018bf2bdd24a93b62/public" +
+  "https://raw.githubusercontent.com/troyremix/GymHack/6914245a30ff2caacdb43dae3301519d5f291fa8/public" +
   fileURL
 
 // Keep the signed release independent of the account. A sign-in redirect,
 // offline page or incomplete response must never be saved as a Shortcut.
-const signedFingerprint = "01e40d590af47ef89197bc9cc4f1e87e165e1f69bc87711fd7e9d58c12ab636e"
+const signedFingerprint = "364d02b5f083d1e02c37d332c48af31b5e5dea570fd9779124cb6d555daf8dbb"
 function useShortcutFile() {
   const [href, setHref] = useState("")
   useEffect(() => {
@@ -174,11 +177,13 @@ function DownloadShortcut({
   active,
   paired,
   href,
+  repair = false,
 }: {
   secret: string
   active: boolean
   paired: boolean
   href: string
+  repair?: boolean
 }) {
   const [copy, setCopy] = useState<"ready" | "ok" | "failed">("ready")
   // Trigger both operations in the tap gesture. iOS can reject clipboard
@@ -202,11 +207,17 @@ function DownloadShortcut({
           target={href === fallbackURL ? "_blank" : undefined}
           rel="noopener noreferrer"
           download={filename}
-          className={secret ? "btn primary shortcut-download" : "text-btn shortcut-download"}
+          className={secret || repair ? "btn primary shortcut-download" : "text-btn shortcut-download"}
           onClick={copyKey}
         >
           <Download size={17} />
-          {secret ? "复制密钥并下载快捷指令" : active ? "重新下载快捷指令" : "下载已签名的快捷指令"}
+          {secret
+            ? "复制密钥并下载快捷指令"
+            : repair
+              ? "下载修正版快捷指令"
+              : active
+                ? "重新下载快捷指令"
+                : "下载已签名的快捷指令"}
         </a>
       ) : (
         <button disabled className="btn passive">
@@ -233,7 +244,7 @@ function DownloadShortcut({
           <CopyField secret value={secret} title="配对密钥" />
         </>
       )}
-      {!secret && paired && !active && (
+      {!secret && paired && !active && !repair && (
         <p className="subtle">若还没导入且没有保存密钥，可点下方「重新配对」。旧密钥将失效。</p>
       )}
     </div>
@@ -278,7 +289,8 @@ function Setup({ paired, active }: { paired: boolean; active: boolean }) {
           <ArrowUpRight size={16} />
         </a>
         <p>
-          如未出现配对问题，在快捷指令编辑器的第一个「文本」里粘贴密钥。文件只向以下地址发送测量值、单位及时间。
+          如未出现配对问题，在快捷指令编辑器的第一个「文本」里粘贴密钥。第 2
+          版会核对样本类型，只向以下地址提交匹配的类型、数值、单位和时间。
         </p>
         <code className="copy-text">{shortcutURL}</code>
         <p>如 iOS 为重名指令加了后缀，请在「快捷指令」中运行刚添加的版本。</p>
@@ -298,8 +310,8 @@ function Setup({ paired, active }: { paired: boolean; active: boolean }) {
             个「查找健康样本」，类型依次选体重、静息心率、心肺适能（最大摄氧量）。
           </p>
           <p>
-            每项都按「开始日期」从新到旧，限制为 1 项。去掉默认的日期限制，关闭填充缺失值。体重单位选
-            kg。没有的指标可先跳过。
+            每项都按「开始日期」从新到旧，限制为 1 项。保留「开始日期」条件，设为过去 3650
+            天，关闭填充缺失值。体重单位选 kg。没有的指标可先跳过。
           </p>
           <a className="shortcut-external" href="shortcuts://create-shortcut">
             新建快捷指令 <ArrowUpRight size={16} />
@@ -411,6 +423,13 @@ export function ShortcutPanel() {
   const linked = prefs.goalMode === "auto" && prefs.profile && prefs.followWeight !== false
   const received = !!status?.last && !!(status.imported || status.skipped)
   const retry = !!status?.last && (!received || !!status.invalid)
+  const issues = status?.diagnostics?.split(";") ?? []
+  // Old receipts recorded only the shape of an unknown alphabetic unit.
+  const repair =
+    retry &&
+    (issues.some((issue) => issue.endsWith(":count")) ||
+      fields.every(([key]) => issues.some((issue) => issue.startsWith(key + ":unit:"))))
+  const wrongType = retry && issues.some((issue) => issue.endsWith(":typeMismatch"))
   const stamp = status?.last
     ? new Date(status.last).toLocaleString("zh-CN", {
         month: "long",
@@ -469,7 +488,10 @@ export function ShortcutPanel() {
               )}
               {!!status?.invalid && <SampleErrors status={status} />}
               {note && <span className={status?.weightStatus === "review" ? "sync-warn" : ""}>{note}</span>}
-              {retry && (
+              {wrongType && (
+                <span>请在指令中检查三处「查找健康样本」，类型依次为体重、静息心率和心肺适能。</span>
+              )}
+              {retry && !repair && (
                 <a className="shortcut-external" href={runURL}>
                   重试「{label}」<ArrowUpRight size={16} />
                 </a>
@@ -504,6 +526,21 @@ export function ShortcutPanel() {
               生成配对密钥
             </button>
           </>
+        )}
+        {repair && (
+          <div className="shortcut-install">
+            <strong>如果 iPhone 只询问了步数权限</strong>
+            <p className="subtle">
+              在「快捷指令」里点旧指令右上角的「…」，复制第一项「文本」中的密钥。已保存密钥可跳过。
+            </p>
+            <DownloadShortcut href={download} paired={paired} active={received} secret="" repair />
+            <p className="subtle">
+              同名时选「替换」，粘贴密钥后运行。只允许读取体重、静息心率和心肺适能。找不到密钥时可在下方重新配对。
+            </p>
+            <a className="shortcut-external" href={runURL}>
+              试运行新版指令 <ArrowUpRight size={16} />
+            </a>
+          </div>
         )}
         {!retry && (
           <DownloadShortcut

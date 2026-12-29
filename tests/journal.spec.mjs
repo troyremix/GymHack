@@ -529,17 +529,21 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
           method: "POST",
           headers: { "X-GymHack-Key": key, "Content-Type": "application/json" },
           body: JSON.stringify(
-            invalid
-              ? {
-                  bodyMass: "82|kg|private-date",
-                  rhr: "58|unrecognized|" + date,
-                  vo2: "42.5|mL/kg/min|",
-                }
-              : {
-                  bodyMass: "82｜千克｜" + date.replaceAll("-", "/") + " 上午12:00",
-                  rhr: "58|次/分钟|" + date + " 0:00",
-                  vo2: "42,5|mL/(kg•min)|" + date + " 12:00 AM",
-                },
+            invalid === "count"
+              ? Object.fromEntries(
+                  ["bodyMass", "vo2", "rhr"].map((k) => [k, "123|count|" + date + " 00:00:00"]),
+                )
+              : invalid
+                ? {
+                    bodyMass: "82|kg|private-date",
+                    rhr: "58|unrecognized|" + date,
+                    vo2: "42.5|mL/kg/min|",
+                  }
+                : {
+                    bodyMass: "82｜千克｜" + date.replaceAll("-", "/") + " 上午12:00 +0800|体重",
+                    rhr: "58|次/分钟|" + date + " 0:00 +0800|Resting Heart Rate",
+                    vo2: "42,5|mL/(kg•min)|" + date + " 12:00 AM +0800|VO₂ max",
+                  },
           ),
         })
         return response.status
@@ -561,10 +565,19 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
     "shortcuts://run-shortcut?name=" + encodeURIComponent("GymHack 健康同步"),
   )
   await frame(page, info, "shortcut-retry")
+  expect(await submit("count")).toBe(422)
+  await button(panel, "刷新").click()
+  const replacement = panel.getByRole("link", { name: "下载修正版快捷指令" })
+  await expect(replacement).toHaveAttribute("href", href)
+  await expect(receipt).toContainText("可能误选了步数")
+  await expect(panel.getByRole("link", { name: /重试「GymHack/ })).toHaveCount(0)
+  await expect(panel.locator(".shortcut-goals")).toContainText("80 kg · 2760 千卡")
+  await frame(page, info, "shortcut-replace")
   expect(await submit()).toBe(200)
   await button(panel, "刷新").click()
   await expect(panel.getByText("已收到健康样本")).toBeVisible()
   await expect(receipt.locator(".sync-warn")).toHaveCount(0)
+  await expect(replacement).toHaveCount(0)
   await expect(panel.locator(".shortcut-goals")).toContainText("82 kg · 2790 千卡 · 蛋白质 131 g")
   await expect(panel.locator(".shortcut-receipt")).toContainText("写入 3 项")
   await expect(button(panel, "复制配对密钥")).toHaveCount(0)
@@ -624,7 +637,7 @@ test("a sign-in document cannot be downloaded in place of the signed iPhone file
   const path = encodeURIComponent("GymHack 健康同步.shortcut")
   await expect(link).toHaveAttribute(
     "href",
-    "https://raw.githubusercontent.com/troyremix/GymHack/a5a041ef23d4f96019989a8018bf2bdd24a93b62/public/" +
+    "https://raw.githubusercontent.com/troyremix/GymHack/6914245a30ff2caacdb43dae3301519d5f291fa8/public/" +
       path,
   )
   await expect(link).toHaveAttribute("target", "_blank")
