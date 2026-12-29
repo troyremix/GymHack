@@ -17,6 +17,7 @@ import {
   type Profile,
 } from "../lib/targets"
 import { calendar, reminderKeys } from "../lib/reminders"
+import { AppVersion } from "./AppVersion"
 import { DeleteButton, ErrorMsg, Numeric, Panel, Submit, Tabs, useApp } from "./shared"
 
 const sections = ["自动计算", "手动设置", "提醒设置"] as const
@@ -218,6 +219,14 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
   const [downloaded, download] = useState(false)
   const [message, warn] = useState("")
   const [reset, resetOffset] = useState(false)
+  // Keep a refresh from discarding edits on any of the three tabs.
+  const [initial] = useState(() => ({ draft, profile, follow, manual }))
+  const edited =
+    reset ||
+    initial.draft !== draft ||
+    initial.profile !== profile ||
+    initial.follow !== follow ||
+    initial.manual !== manual
   const calibration =
     !reset &&
     prefs.profile?.goal === profile.goal &&
@@ -303,6 +312,7 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
   return (
     <Panel
       title="营养目标与提醒"
+      subtitle={<AppVersion edited={edited} />}
       footer={
         <>
           <ErrorMsg message={message} />

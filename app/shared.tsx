@@ -101,12 +101,14 @@ export function ErrorMsg({ message }: { message?: string }) {
 }
 export function Panel({
   title,
+  subtitle,
   children,
   footer,
   wide = false,
   back,
 }: {
   title: string
+  subtitle?: ReactNode
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
@@ -146,8 +148,22 @@ export function Panel({
               返回
             </button>
           )}
-          <h2>{title}</h2>
-          <button type="button" onClick={close} className="icon-btn quiet" aria-label="关闭" disabled={busy}>
+          {subtitle ? (
+            <div className="panel-heading">
+              <h2>{title}</h2>
+              {subtitle}
+            </div>
+          ) : (
+            <h2>{title}</h2>
+          )}
+          <button
+            type="button"
+            onClick={close}
+            className="icon-btn quiet"
+            aria-label="关闭"
+            disabled={busy}
+            autoFocus={!!subtitle}
+          >
             <X size={21} />
           </button>
         </header>

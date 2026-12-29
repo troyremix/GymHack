@@ -3,8 +3,14 @@ import { defineConfig } from "vite"
 import vinext from "vinext"
 import { cloudflare } from "@cloudflare/vite-plugin"
 import { sites } from "./scripts/vite/sites-vite-plugin"
+import { version } from "./package.json"
+
+// One stamp shared by the browser bundle and the deployed Worker, including
+// rebuilds that keep the same package version. Standalone builds use UTC.
+const build = process.env.GITHUB_RUN_NUMBER || new Date().toISOString().replace(/\D/g, "").slice(2, 14)
 
 export default defineConfig({
+  define: { __GYMHACK_VERSION__: JSON.stringify(`v${version} (${build})`) },
   plugins: [
     vinext(),
     cloudflare({

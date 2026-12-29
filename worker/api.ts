@@ -1,6 +1,7 @@
 import { manageShortcut, submitShortcut } from "./shortcut"
 import { readLimited } from "./request"
 import { accountFor } from "../lib/account"
+import { appVersion } from "../lib/version"
 import {
   type Change,
   type Row,
@@ -153,6 +154,8 @@ export async function api(request: Request, services: Services, development = fa
       request.headers.get("Sec-Fetch-Site") !== "same-origin"
     )
       return bad(403)
+    if (url.pathname === "/api/version")
+      return request.method === "GET" ? reply({ version: appVersion }) : bad(405)
     if (url.pathname === "/api/shortcut") return await manageShortcut(request, services.DB, owner)
     if (photoId) return await photo(request, services, owner, photoId)
     if (url.pathname !== "/api/entries") return bad(404)

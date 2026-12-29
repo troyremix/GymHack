@@ -386,6 +386,13 @@ export default function GymHack({ account }: { account: string }) {
     }
     roll()
     navigate()
+    // Open settings once after an explicit refresh, preserving the active tab.
+    const url = new URL(location.href)
+    if (url.searchParams.get("settings") === "version") {
+      url.searchParams.delete("settings")
+      history.replaceState(history.state, "", url)
+      setSheet((current) => current ?? { kind: "prefs" })
+    }
     const timer = setInterval(roll, 30000)
     window.addEventListener("hashchange", navigate)
     document.addEventListener("visibilitychange", roll)
