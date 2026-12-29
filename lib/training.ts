@@ -188,15 +188,12 @@ export function progression(ex: Exercise, date: string, rows: Workout[]) {
   const target = [...reps]
   const smallest = Math.min(...reps)
   const top = smallest >= upper
-  const increase = top && load > 0 && latest.at(-1)?.reserve === true && !assistedLift(ex.name)
   if (!top && smallest >= lower) target[target.lastIndexOf(smallest)]++
-  const goal = increase
-    ? "上次有余力，状态好可试最小一档"
-    : top
-      ? "保持动作质量，先稳住次数"
-      : smallest < lower
-        ? "先稳住重量和动作，再补次数"
-        : "试试 " + target.join(" / ") + " 次"
+  const goal = top
+    ? "保持动作质量，先稳住次数"
+    : smallest < lower
+      ? "先稳住重量和动作，再补次数"
+      : "试试 " + target.join(" / ") + " 次"
   const last = (load === 0 ? "自重" : pretty(load, 2) + " kg") + " · " + reps.join(" / ")
-  return { load, last, reps, target, goal, top, increase }
+  return { load, last, reps, target, goal, top }
 }

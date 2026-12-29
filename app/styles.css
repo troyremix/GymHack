@@ -764,7 +764,7 @@ nav {
   padding: 10px 20px;
   box-shadow: 0 2px 6px #2836211a;
 }
-.hero-actions .voice-btn {
+.hero-actions .quick-workout-btn {
   padding-inline: 24px;
   font-size: 1rem;
 }
@@ -1034,14 +1034,18 @@ nav {
   font-variant-numeric: tabular-nums;
   font-weight: 680;
 }
+.row-main small > span {
+  display: inline-block;
+}
 .group-details {
-  padding: 8px 0;
+  padding-top: 8px;
 }
 .group-details .line-button {
   min-height: 44px;
   gap: 18px;
 }
 .group-details .text-btn {
+  min-height: 44px;
   margin-top: 4px;
 }
 .pr {

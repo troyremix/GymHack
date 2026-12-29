@@ -5,7 +5,7 @@ import {
   ChevronDown,
   ClipboardPaste,
   FileText,
-  Mic,
+  Keyboard,
   Plus,
   BookOpen,
   CircleCheck,
@@ -156,7 +156,7 @@ function EmptyPlan() {
       <section className="plan-invite">
         <span className="equipment dumbbell" aria-hidden="true" />
         <h2>把训练计划贴进来</h2>
-        <p>按训练日整理动作、组数和次数。练完一组就能登记，也可以直接说出实际重量。</p>
+        <p>按训练日整理动作、组数和次数。练完一组可以点「文字快记」，直接输入实际重量和次数。</p>
         <button className="btn primary large" onClick={() => open({ kind: "planImport" })}>
           <ClipboardPaste size={19} />
           粘贴计划
@@ -336,7 +336,7 @@ function ExerciseRow({
   )
 }
 export function PlanPage() {
-  const { days, day, todayRows, entries, save, date, open, speak, busy, swap, today } = useApp()
+  const { days, day, todayRows, entries, save, date, open, busy, swap, today } = useApp()
   const [selected, set] = useState(day?.id || "")
   const prior = byKind(todayRows, "session")[0]
   useEffect(() => {
@@ -412,9 +412,9 @@ export function PlanPage() {
             <div className="section-title">
               <h3>{report.total ? "动作清单" : "休息安排"}</h3>
               {showing.id === day?.id ? (
-                <button className="btn primary" onClick={speak}>
-                  <Mic size={18} />
-                  语音记录
+                <button className="btn primary" onClick={() => open({ kind: "quickWorkout" })}>
+                  <Keyboard size={18} />
+                  文字快记
                 </button>
               ) : (
                 <button className="btn primary" onClick={choose} disabled={busy}>

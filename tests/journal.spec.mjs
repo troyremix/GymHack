@@ -100,30 +100,45 @@ test.beforeEach(async ({ page, journal: worker }) => {
   await expect(page.getByText("已同步", { exact: true })).toBeAttached({ timeout: 15000 })
   expect(errors).toEqual([])
 })
-test("personal training, speech, meals and progress", async ({ page }, info) => {
+// Every entry starts in a draft and needs a separate confirmation, including
+// when the parser recognizes the whole input on the first keystroke or paste.
+async function quickPreview(page, text) {
+  await button(page, "文字快记").click()
+  const panel = dialog(page)
+  await expect(panel).toHaveAccessibleName("文字快记")
+  const input = panel.getByRole("textbox", { name: "训练内容", exact: true })
+  await expect(input).toBeFocused()
+  await input.fill(text)
+  await expect(panel.locator(".quick-result")).toBeVisible()
+  return panel
+}
+async function confirmQuick(page, action = "确认记录") {
+  const panel = dialog(page)
+  await button(panel, action).click()
+  await expect(panel).toHaveCount(0)
+}
+async function recordQuick(page, text, action) {
+  await quickPreview(page, text)
+  await confirmQuick(page, action)
+}
+async function checkTrainingControls(scope) {
+  await expect(scope.getByText(/语音记录|麦克风|连续跟练|重新说|改次数|余力/)).toHaveCount(0)
+  await expect(scope.locator(".lucide-mic, .reserve-btn")).toHaveCount(0)
+}
+
+test("personal training, text entry, meals and progress", async ({ page }, info) => {
+  await checkTrainingControls(page)
   await frame(page, info, "today")
   await button(page, "手动记录").click()
   await expect(dialog(page)).toBeVisible()
+  await checkTrainingControls(dialog(page))
   await frame(page, info, "workout")
   await button(page, "关闭").click()
-  await page.evaluate(() => {
-    window.SpeechRecognition = class {
-      start() {
-        const result = { 0: { transcript: "卧推八十公斤三组八次", confidence: 0.98 }, isFinal: true }
-        setTimeout(() => this.onresult({ results: [result] }), 25)
-      }
-      stop() {
-        this.onend()
-      }
-      abort() {}
-    }
-  })
-  await button(page, "语音记录").click()
-  await expect(dialog(page)).toHaveCount(0)
+  await recordQuick(page, "卧推八十公斤三组八次")
   await expect(page.getByText("已练 3 组")).toBeVisible()
   await button(page, "撤销").click()
   await expect(page.getByText("今天练什么？")).toBeVisible()
-  await button(page, "语音记录").click()
+  await recordQuick(page, "卧推八十公斤三组八次")
   await expect(page.getByText("已练 3 组")).toBeVisible()
   await button(page, "记饮食").click()
   const food = dialog(page).getByRole("textbox").first()
@@ -219,19 +234,14 @@ test("personal training, speech, meals and progress", async ({ page }, info) => 
     )
     .toBe(true)
 })
-test("failed speech recognition always offers a correction path", async ({ page }, info) => {
-  await page.evaluate(() => {
-    window.SpeechRecognition = class {
-      start() {
-        this.onerror({ error: "not-allowed" })
-      }
-      abort() {}
-    }
-  })
-  await button(page, "语音记录").click()
-  await page.getByRole("textbox", { name: "训练口述" }).fill("硬拉一百公斤五次，120公斤3次")
-  await frame(page, info, "dictation")
-  await button(page, "确认记录").click()
+test("editing a multi-set draft only saves the final text on confirmation", async ({ page }, info) => {
+  const panel = await quickPreview(page, "硬拉一百公斤五次")
+  await expect(panel.locator(".quick-result")).toContainText("100 kg")
+  await panel.getByLabel("训练内容", { exact: true }).fill("硬拉一百公斤五次，120公斤3次")
+  await expect(panel.locator(".quick-result")).toContainText("120 kg")
+  await expect(page.locator(".workout-row")).toHaveCount(0)
+  await frame(page, info, "quick-multi")
+  await confirmQuick(page)
   await expect(page.getByText("已练 2 组")).toBeVisible()
   await expect(page.locator(".row-amount")).toContainText("120")
   await button(page, "目标与提醒设置").click()
@@ -688,39 +698,17 @@ test("breakfast, labels, meal reuse and suggestions keep a single confirmation",
   await button(panel, "关闭").click()
   await expect(page.locator(".meal-entry")).toHaveCount(2)
 })
-async function mockSpeech(page, transcript) {
-  await page.evaluate((t) => {
-    window.transcript = t
-    window.SpeechRecognition = class {
-      start() {
-        const result = { 0: { transcript: window.transcript, confidence: 0.99 }, isFinal: true }
-        this.handle = setTimeout(() => this.onresult({ results: [result] }), 70)
-      }
-      stop() {
-        this.onend()
-      }
-      abort() {
-        clearTimeout(this.handle)
-      }
-    }
-  }, transcript)
-}
 test("last set correction, timekeeping, and temporary exercise replacements", async ({ page }, info) => {
-  const say = async (s) => {
-    await mockSpeech(page, s)
-    await button(page, "语音记录").click()
-    await expect(dialog(page)).toHaveCount(0)
-  }
-  await say("卧推80公斤8次，休息两分钟")
+  await recordQuick(page, "卧推80公斤8次，休息两分钟")
   const timer = page.locator(".rest-strip")
   await expect(timer).toContainText(/休息 (02:00|01:5\d)/)
   await button(timer, "休息加 30 秒").click()
   await expect(timer).toContainText(/02:[12]\d|02:30/)
-  await say("刚才那组是七次")
+  await recordQuick(page, "刚才那组是七次", "修改上一组")
   await expect(page.getByText("已练 1 组")).toBeVisible()
   await expect(page.locator(".workout-row")).toContainText("7 次")
   await expect(timer).toContainText("02:")
-  await say("第二组八次")
+  await recordQuick(page, "第二组八次")
   await expect(page.getByText("已练 2 组")).toBeVisible()
   await expect(timer).toContainText("01:")
   await frame(page, info, "rest")
@@ -729,7 +717,7 @@ test("last set correction, timekeeping, and temporary exercise replacements", as
   await expect(timer).toContainText("02:")
   await button(timer, "跳过").click()
   await expect(timer).toHaveCount(0)
-  await say("深蹲六十公斤三组八次")
+  await recordQuick(page, "深蹲六十公斤三组八次")
   await expect(timer).toHaveCount(0)
   await openTab(page, "计划")
   await button(page, "粘贴计划").click()
@@ -738,7 +726,7 @@ test("last set correction, timekeeping, and temporary exercise replacements", as
     .getByRole("button", { name: /保存训练计划/ })
     .click()
   await button(page, "安排到这天").click()
-  await say("卧推架有人")
+  await recordQuick(page, "卧推架有人", "查看替代动作")
   await expect(button(page, "哑铃卧推")).toBeVisible()
   await frame(page, info, "substitute")
   await button(page, "哑铃卧推").click()
@@ -826,8 +814,7 @@ test("same angle photo alignment, optional camera, dated progress and playback",
   await expect(button(panel, "拍一张")).toBeEnabled()
 })
 test("weekly recap stays inline and missing nutrition is not zero consumption", async ({ page }, info) => {
-  await mockSpeech(page, "卧推八十公斤三组八次")
-  await button(page, "语音记录").click()
+  await recordQuick(page, "卧推八十公斤三组八次")
   await expect(page.getByText("已练 3 组")).toBeVisible()
   await button(page, "记饮食").click()
   await dialog(page).getByRole("textbox").first().fill("早餐一个烧麦，一杯大杯星巴克高蛋白馥芮白")
@@ -846,41 +833,62 @@ test("weekly recap stays inline and missing nutrition is not zero consumption", 
   await expect(button(page, "每日同步")).toBeAttached()
 })
 
-test("continuous training listens after rest only when enabled, stops on close", async ({ page }, info) => {
-  await page.evaluate(() => {
-    window.listens = 0
-    window.SpeechRecognition = class {
-      start() {
-        window.listens++
-        window.emitSpeech = (transcript) =>
-          this.onresult({ results: [{ 0: { transcript, confidence: 0.99 }, isFinal: true }] })
-      }
-      stop() {
-        this.onend()
-      }
-      abort() {
-        window.emitSpeech = undefined
-      }
-    }
-  })
-  await button(page, "语音记录").click()
-  const panel = dialog(page)
-  await panel.getByLabel(/连续跟练/).check()
-  await page.evaluate(() => window.emitSpeech("卧推60公斤8次，休息5秒"))
-  await expect(panel.locator(".rest-strip")).toContainText("休息")
-  await expect.poll(() => page.evaluate(() => window.listens), { timeout: 12000 }).toBe(2)
-  await page.evaluate(() => window.emitSpeech("第二组七次"))
-  await expect(panel).toContainText("第2组")
-  await frame(page, info, "voice-loop")
-  await button(panel, "重新说一次").click()
-  await expect.poll(() => page.evaluate(() => window.listens)).toBe(3)
+test("text preview is cancellable and decimal weight times reps records one set", async ({ page }, info) => {
+  const entry = "高位下拉 52.5×10"
+  const panel = await quickPreview(page, entry)
+  await checkTrainingControls(panel)
+  await expect(panel.locator(".quick-result")).toContainText("高位下拉")
+  await expect(panel.locator(".quick-result")).toContainText("52.5 kg × 1 组 × 10 次")
+  await expect(button(panel, "确认记录")).toBeEnabled()
+  await expect(button(panel, "手动填写")).toBeVisible()
+  await frame(page, info, "quick-preview")
   await button(panel, "关闭").click()
-  await expect(page.getByText("已练 2 组")).toBeVisible()
-  await expect(page.locator(".workout-row")).toContainText("7 次")
-  await expect.poll(() => page.evaluate(() => !!window.emitSpeech)).toBe(false)
+  await expect(page.locator(".workout-row, .rest-strip")).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+  await expect(page.locator(".workout-row, .rest-strip")).toHaveCount(0)
+
+  await quickPreview(page, entry)
+  await button(panel, "手动填写").click()
+  await expect(panel.getByLabel("重量", { exact: true })).toHaveValue("52.5")
+  await expect(panel.getByLabel("组数", { exact: true })).toHaveValue("1")
+  await expect(panel.getByLabel("每组次数", { exact: true })).toHaveValue("10")
+  await checkTrainingControls(panel)
+  await button(panel, "关闭").click()
+  await expect(page.locator(".workout-row, .rest-strip")).toHaveCount(0)
+
+  await recordQuick(page, entry)
+  const row = page.locator(".workout-row")
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText("高位下拉")
+  await expect(row).toContainText("1 组 · 最近一组 10 次")
+  await expect(row.locator(".row-amount")).toContainText("52.5 kg")
+  await expect(page.locator(".volume-tag")).toContainText("525 kg")
+  await expect(page.locator(".rest-strip")).toContainText("休息")
+  await frame(page, info, "quick-pulldown")
   await page.reload()
   await expect(page.locator(".rest-strip")).toContainText("休息")
   await button(page, "跳过").click()
+  await row.click()
+  await expect(page.locator(".group-details")).toContainText("52.5 kg × 1 组 × 10 次")
+  await checkTrainingControls(page)
+  await page
+    .locator(".workout-groups .group")
+    .evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }))
+  await expect(button(page, "再记一组")).toBeInViewport()
+  await frame(page, info, "quick-expanded")
+  await button(page, "再记一组").click()
+  await expect(panel.getByLabel("重量", { exact: true })).toHaveValue("52.5")
+  await expect(panel.getByLabel("组数", { exact: true })).toHaveValue("1")
+  await expect(panel.getByLabel("每组次数", { exact: true })).toHaveValue("10")
+  await checkTrainingControls(panel)
+  await frame(page, info, "quick-repeat")
+  await button(panel, "保存训练").click()
+  await expect(row).toContainText("2 组 · 最近一组 10 次")
+  await expect(page.locator(".rest-strip")).toContainText("休息")
+  await button(page, "撤销").click()
+  await expect(row).toContainText("1 组 · 最近一组 10 次")
+  await expect(page.locator(".rest-strip")).toHaveCount(0)
 })
 
 test("settings verifies the running build, retries and refreshes only on request", async ({ page }, info) => {
@@ -1122,9 +1130,8 @@ test("personal records open in one tap, reconcile prior weights, filter and rest
   await expect(header).toBeInViewport()
   await header.click()
   await expect(header).toHaveAttribute("aria-expanded", "false")
-  await expect(button(page, "语音记录")).toBeInViewport()
-  await mockSpeech(page, "卧推八十五公斤两组六次")
-  await button(page, "语音记录").click()
+  await expect(button(page, "文字快记")).toBeInViewport()
+  await recordQuick(page, "卧推八十五公斤两组六次")
   await expect(page.getByText("已练 2 组")).toBeVisible()
   await expect(page.locator(".workout-row")).toContainText("新高")
   await header.click()
@@ -1163,7 +1170,7 @@ test("alpine dashboard keeps plan progress, real records and daily targets in re
     ["杠铃卧推", 82.5, "8次"],
     ["坐姿划船", 60, "10次"],
     ["哑铃推肩", 17.5, "8次"],
-    ["高位下拉", 55, "10次"],
+    ["高位下拉", 52.5, "10次"],
   ].map(([name, load, reps]) => ({ id: randomUUID(), name, load, reps, sets: 4, note: "" }))
   const day = { id: "upper", title: "上肢力量", weekday: null, note: "", exercises }
   const workout = { kind: "workout", name: "杠铃卧推", unit: "次", sets: 4, reps: 8 }
@@ -1240,7 +1247,7 @@ test("alpine dashboard keeps plan progress, real records and daily targets in re
   await expect(page.locator(".summary-meter.protein")).toContainText("96")
   await expect(page.locator(".summary-fiber")).toContainText("19")
   for (const action of [
-    button(page, "语音记录"),
+    button(page, "文字快记"),
     button(page, "手动记录"),
     header,
     next,
@@ -1310,143 +1317,129 @@ test("alpine dashboard keeps plan progress, real records and daily targets in re
 test("failed attempts and undo requests never add a set, and correcting a grouped entry stays reversible", async ({
   page,
 }, info) => {
-  const panel = dialog(page)
-  const say = async (speech) => {
-    await mockSpeech(page, speech)
-    await button(page, "语音记录").click()
-  }
-  await say("卧推100公斤没上去")
-  await expect(panel.locator(".speech-result")).toContainText("未计入")
+  const panel = await quickPreview(page, "卧推100公斤没上去")
+  await expect(panel.locator(".quick-result")).toContainText("未计入")
   await expect(button(panel, "确认记录")).toBeDisabled()
-  await frame(page, info, "voice-rejected")
+  await frame(page, info, "quick-rejected")
   await button(panel, "关闭").click()
   await expect(page.locator(".workout-row")).toHaveCount(0)
-  await say("卧推八十公斤八个，还能再做两个，歇两分钟")
-  await expect(panel).toHaveCount(0)
+  await recordQuick(page, "卧推八十公斤八个，歇两分钟")
   await expect(page.getByText("已练 1 组")).toBeVisible()
   await expect(page.locator(".rest-strip")).toContainText(/02:00|01:5/)
   await page.locator(".workout-row").click()
-  await expect(page.locator(".reserve-btn")).toHaveAttribute("aria-pressed", "true")
-  await say("撤销卧推85公斤8次")
+  await checkTrainingControls(page)
+  await quickPreview(page, "撤销卧推85公斤8次")
   await expect(button(panel, "确认撤销")).toBeDisabled()
   await button(panel, "关闭").click()
-  await say("撤销卧推80公斤8次")
+  await quickPreview(page, "撤销卧推80公斤8次")
   await expect(button(panel, "确认撤销")).toBeEnabled()
-  await button(panel, "确认撤销").click()
+  await expect(page.locator(".workout-row")).toHaveCount(1)
+  await confirmQuick(page, "确认撤销")
   await expect(page.locator(".workout-row")).toHaveCount(0)
   await expect(page.locator(".rest-strip")).toHaveCount(0)
-  await say("卧推80公斤三组八次")
-  await expect(panel).toHaveCount(0)
-  await say("上一组改成七次")
-  await expect(panel.locator(".speech-result")).toContainText("只修改最后一组")
+  await quickPreview(page, "卧推80公斤3组10次")
+  await expect(panel.locator(".quick-result")).toContainText("80 kg × 3 组 × 10 次")
+  const input = panel.getByRole("textbox", { name: "训练内容", exact: true })
+  await input.fill("卧推 ")
+  await input.pressSequentially("80×3×10")
+  await expect(panel.locator(".quick-result")).toContainText("80 kg × 3 组 × 10 次")
+  await expect(page.locator(".workout-row")).toHaveCount(0)
+  await frame(page, info, "quick-grouped")
+  await confirmQuick(page)
+  await expect(page.locator(".workout-row")).toContainText("3 组 · 最近一组 10 次")
+  await expect(page.locator(".rest-strip")).toHaveCount(0)
+  await quickPreview(page, "上一组改成七次")
+  await expect(panel.locator(".quick-result")).toContainText("只修改最后一组")
   await button(panel, "手动填写").click()
   await expect(panel.getByLabel("每组次数", { exact: true })).toHaveValue("7")
+  await expect(panel.getByLabel("组数", { exact: true })).toHaveCount(0)
   await button(panel, "保存修改").click()
   await expect(page.getByText("已练 3 组")).toBeVisible()
   await expect(page.locator(".workout-row")).toContainText("7 次")
   await expect(page.locator(".rest-strip")).toHaveCount(0)
   await button(page, "撤销").click()
-  await expect(page.locator(".workout-row")).toContainText("最近一组 8 次")
+  await expect(page.locator(".workout-row")).toContainText("最近一组 10 次")
   await expect(page.getByText("已练 3 组")).toBeVisible()
   await expect(page.getByText("已同步", { exact: true })).toBeAttached()
 })
 
-test("short commands ask before leaving warmup or switching planned lifts", async ({ page }) => {
+test("the plan text entry asks before leaving warmup or switching lifts", async ({ page }, info) => {
   const panel = dialog(page)
-  const say = async (text) => {
-    await mockSpeech(page, text)
-    await button(page, "语音记录").click()
-  }
+  const report = page.locator(".report-row")
   await openTab(page, "计划")
   await button(page, "粘贴计划").click()
   await page.getByLabel("训练计划文本").fill("Day 1 - 上肢\n卧推 1组×8次\n坐姿划船 3组×10次")
   await panel.getByRole("button", { name: /保存训练计划/ }).click()
   await button(page, "安排到这天").click()
-  await say("卧推80公斤8次，最后一个有人帮")
-  await expect(panel.locator(".speech-result")).toContainText("实际完成")
+  await expect(button(page, "文字快记")).toBeVisible()
+  await checkTrainingControls(page)
+  await frame(page, info, "quick-plan")
+  await quickPreview(page, "卧推80公斤8次，最后一个有人帮")
+  await expect(panel.locator(".quick-result")).toContainText("实际完成")
   await button(panel, "关闭").click()
-  await say("热身卧推40公斤10次")
-  await expect(panel).toHaveCount(0)
-  await say("再来1组")
+  await quickPreview(page, "热身卧推40公斤10次")
+  await expect(panel.locator(".quick-result")).toContainText("热身")
+  await frame(page, info, "quick-warmup")
+  await confirmQuick(page)
+  await expect(report).toContainText("0 / 4 组")
+  await expect(page.locator(".rest-strip")).toHaveCount(0)
+  await quickPreview(page, "再来1组")
   await expect(button(panel, "确认记为正式组")).toBeEnabled()
-  await expect(panel.locator(".speech-result")).toContainText("上一组是热身")
-  await button(panel, "关闭").click()
-  await say("卧推80公斤8次")
-  await expect(panel).toHaveCount(0)
-  await say("歇两分钟")
-  await expect(panel).toHaveCount(0)
+  await expect(panel.locator(".quick-result")).toContainText("上一组是热身")
+  await confirmQuick(page, "确认记为正式组")
+  await expect(report).toContainText("1 / 4 组")
+  await button(page, "撤销").click()
+  await expect(report).toContainText("0 / 4 组")
+  await recordQuick(page, "卧推80公斤8次")
+  await expect(report).toContainText("1 / 4 组")
+  await recordQuick(page, "歇两分钟", "开始休息")
   await expect(page.locator(".rest-strip")).toContainText(/02:00|01:5/)
-  await say("七个")
+  await quickPreview(page, "七个")
   await expect(button(panel, "继续卧推")).toBeEnabled()
+  await frame(page, info, "quick-switch")
   await button(panel, "改记坐姿划船").click()
   await expect(panel.getByLabel("重量", { exact: true })).toHaveValue("")
   await expect(panel.getByLabel("每组次数", { exact: true })).toHaveValue("7")
   await button(panel, "关闭").click()
-  await expect(page.locator(".report-row")).toContainText("1 / 4 组")
+  await expect(report).toContainText("1 / 4 组")
 })
 
-test("voice receipt supports late corrections, short replies and undo without resetting rest", async ({
+test("short entries and explicit corrections preserve the previous rest deadline on undo", async ({
   page,
 }, info) => {
-  await page.evaluate(() => {
-    window.SpeechRecognition = class {
-      start() {
-        window.saySet = (transcript, confidence = 0.99) =>
-          this.onresult({ results: [{ 0: { transcript, confidence }, isFinal: true }] })
-      }
-      stop() {
-        this.onend()
-      }
-      abort() {
-        window.saySet = undefined
-      }
-    }
-  })
-  const panel = dialog(page)
-  await button(page, "语音记录").click()
-  await panel.getByLabel(/连续跟练/).check()
-  const emit = async (text, confidence = 0.99) =>
-    page.evaluate(([s, c]) => window.saySet(s, c), [text, confidence])
-  await emit("卧推80公斤8次，歇两分钟")
-  const receipt = panel.locator(".speech-label")
-  await expect(receipt).toContainText("80 kg")
-  await expect(receipt).toContainText("第1组")
   const deadline = () =>
     page.evaluate(() => {
       const key = Object.keys(sessionStorage).find((k) => k.startsWith("gymhack-rest-"))
       return key ? JSON.parse(sessionStorage.getItem(key)).end : null
     })
+  await recordQuick(page, "卧推80公斤8次，歇两分钟")
   const original = await deadline()
   expect(original).toBeGreaterThan(0)
-  await button(panel, "重新说一次").click()
-  await emit("七个")
-  await expect(receipt).toContainText("第2组")
-  await expect(receipt).toContainText("卧推 80 kg × 7次")
+  const panel = await quickPreview(page, "七个")
+  await expect(panel.locator(".quick-result")).toContainText("80 kg × 1 组 × 7 次")
+  expect(await deadline()).toBe(original)
+  await confirmQuick(page)
+  await expect(page.getByText("已练 2 组")).toBeVisible()
   const second = await deadline()
   expect(second).toBeLessThan(original)
-  await frame(page, info, "voice-receipt")
-  await button(panel, "改次数").click()
-  await button(panel, "减少实际次数").click()
-  await frame(page, info, "voice-revise")
-  await button(panel, "保存修改").click()
-  await expect(receipt).toContainText("6次")
+  await quickPreview(page, "上一组改为六次")
+  await expect(panel.locator(".quick-result")).toContainText("80 kg × 1 组 × 6 次")
+  await frame(page, info, "quick-correction")
+  await confirmQuick(page, "修改上一组")
+  await expect(page.locator(".workout-row")).toContainText("最近一组 6 次")
   expect(await deadline()).toBe(second)
-  await button(panel, "撤销").click()
-  await expect(receipt).toContainText("已撤销")
+  await button(page, "撤销").click()
+  await expect(page.locator(".workout-row")).toContainText("最近一组 7 次")
   expect(await deadline()).toBe(second)
-  await button(panel, "重新说一次").click()
-  await emit("这组七次，歇两分钟", 0.25)
-  await expect(panel.locator(".speech-result")).toContainText("80 kg")
-  await expect(button(panel, "确认记录")).toBeEnabled()
-  await button(panel, "确认记录").click()
-  await expect(receipt).toContainText("第3组")
+  await recordQuick(page, "这组七次，歇两分钟")
+  await expect(page.getByText("已练 3 组")).toBeVisible()
   await expect.poll(deadline).not.toBe(second)
-  // Keep the panel open beyond the external undo toast's 8.5-second lifetime.
-  await page.waitForTimeout(9000)
-  await button(panel, "撤销").click()
-  await expect(receipt).toContainText("已撤销")
+  // The quick-entry undo remains available after the notification is dismissed.
+  await button(page, "收起提示").click()
+  await quickPreview(page, "撤销上一组")
+  await expect(button(panel, "确认撤销")).toBeEnabled()
+  await confirmQuick(page, "确认撤销")
   expect(await deadline()).toBe(second)
-  await button(panel, "关闭").click()
   await expect(page.getByText("已练 2 组")).toBeVisible()
   await expect(page.locator(".workout-row")).toContainText("最近一组 7 次")
   await expect(page.getByText("已同步", { exact: true })).toBeAttached()

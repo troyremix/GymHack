@@ -1128,10 +1128,10 @@
     min-height: 45px;
     font-size: 0.96rem;
   }
-  .hero-actions .voice-btn {
+  .hero-actions .quick-workout-btn {
     padding-inline: 20px;
   }
-  .voice-btn svg {
+  .quick-workout-btn svg {
     width: 20px;
   }
   .hero-actions .glass {
@@ -1477,6 +1477,15 @@
   }
 }
 @media (max-width: 374px) {
+  .workout-row {
+    gap: 7px;
+  }
+  .row-amount {
+    text-align: right;
+  }
+  .row-amount small:first-child {
+    display: block;
+  }
   :root {
     --pad: 15px;
     --gap: 12px;
@@ -1491,7 +1500,7 @@
   .training-hero {
     min-height: 172px;
   }
-  .hero-actions .voice-btn {
+  .hero-actions .quick-workout-btn {
     padding-inline: 14px;
     gap: 5px;
   }

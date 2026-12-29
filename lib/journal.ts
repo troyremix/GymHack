@@ -24,7 +24,7 @@ export type SyncState = "opening" | "syncing" | "synced" | "offline" | "signIn" 
 export type JournalState = { entries: Entry[]; sync: SyncState; count: number; last: number }
 export const initialState: JournalState = { entries: [], sync: "opening", count: 0, last: 0 }
 export type Patch = { entry: Entry; remove?: boolean; blob?: Blob; expectedWorkout?: Workout }
-// A receipt can stay open through a sync or an edit in another tab.
+// A correction can stay open through a sync or an edit in another tab.
 // Compare the flat workout fields, including optional flags, independent of key order.
 export function sameWorkout(current: Entry | null | undefined, expected: Workout) {
   if (current?.kind !== "workout") return false

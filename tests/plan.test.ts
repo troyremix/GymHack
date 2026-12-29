@@ -11,7 +11,7 @@ import {
   prescription,
 } from "../lib/plan"
 import { makeWorkout } from "../lib/model"
-import { parseWorkout } from "../lib/voice"
+import { parseWorkout } from "../lib/workout-text"
 
 test("pasted Chinese AI plan keeps days, rep ranges, time, and coaching", () => {
   const { days, skipped } = parsePlan(samplePlan)

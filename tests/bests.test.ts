@@ -3,9 +3,9 @@ import assert from "node:assert/strict"
 import { personalBests, matchesBest } from "../lib/bests"
 import { base, defaultPrefs, entrySchema, makeWorkout, type Benchmark, type Of } from "../lib/model"
 import { exerciseKey, similar } from "../lib/exercises"
-import { interpret } from "../lib/training-speech"
+import { interpret } from "../lib/training-input"
 import { records, strength, volume } from "../lib/training"
-import { groupSets } from "../lib/voice"
+import { groupSets } from "../lib/workout-text"
 import { weekly } from "../lib/weekly"
 const now = "2026-02-06",
   prior = "2026-02-05",
@@ -125,7 +125,7 @@ test("matching preserves grip, equipment, per-hand labels, and searches common a
   assert.ok(!similar("自定义S", "自定义"))
   assert.equal(exerciseKey(" 试验 Ａ "), "试验a")
 })
-test("speech recognizes private movement names literally before shorter built-in matches", () => {
+test("text input recognizes private movement names literally before shorter built-in matches", () => {
   const custom = ["测试架划船", "单边(左)+弯举", "练习二号深蹲"]
   for (const name of [...custom, "辅助引体向上", "窄距高位下拉", "宽距高位下拉", "史密斯上斜卧推"]) {
     const p = interpret(name + "二十五公斤六次", now, [], now, Date.now(), custom)

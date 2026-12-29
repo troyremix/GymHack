@@ -1,5 +1,5 @@
 "use client"
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Check, ChevronDown, Minus, Plus, X, LoaderCircle, TriangleAlert } from "lucide-react"
 import type { JournalState, Patch } from "../lib/journal"
 import type {
@@ -14,12 +14,11 @@ import type {
   Health,
   Photo,
 } from "../lib/model"
-import type { useSpeech } from "./speech"
 import { dayKey, rangeDays, shortDate, weekName } from "../lib/date"
 
 export type Tab = "today" | "plan" | "food" | "photos" | "health"
 export type Sheet =
-  | { kind: "voice" }
+  | { kind: "quickWorkout" }
   | {
       kind: "workout"
       initial?: SetInput
@@ -65,8 +64,6 @@ export type Ctx = JournalState & {
   trainingUndo: { workouts: Workout[]; message: string; revert: () => Promise<boolean> } | null
   swap?: string
   showSwaps: (id: string) => void
-  speak: () => void
-  speech: ReturnType<typeof useSpeech>
   notice: (t: Toast) => void
   error: string
   setError: (v: string) => void
@@ -118,7 +115,7 @@ export function Panel({
 }) {
   const { close, busy, error } = useApp()
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     const overflow = document.body.style.overflow

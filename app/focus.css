@@ -151,11 +151,6 @@
 .main > .rest-strip {
   margin: 0 0 14px;
 }
-.loop-switch {
-  font-size: 0.87rem;
-  justify-content: center;
-  line-height: 1.5;
-}
 .next-advice {
   display: flex;
   align-items: center;
@@ -204,12 +199,6 @@
 .set-stats b {
   display: block;
   color: var(--pine);
-}
-.reserve-btn[aria-pressed="true"] {
-  color: var(--pine);
-  background: var(--mist);
-  border-radius: 9px;
-  padding: 5px 10px;
 }
 @media (max-width: 370px) {
   .rest-strip {
@@ -426,25 +415,4 @@
   .gap-link svg {
     display: none;
   }
-}
-
-.receipt-actions {
-  display: flex;
-  gap: 12px;
-  width: 100%;
-  max-width: 320px;
-}
-.receipt-actions .text-btn {
-  flex: 1;
-  min-height: 44px;
-  border-radius: 14px;
-  background: var(--soft);
-}
-.receipt-actions .text-btn:first-child {
-  background: var(--mist);
-}
-.speech-input:has(.receipt-actions) .mic-disc {
-  width: 66px;
-  height: 66px;
-  margin-block: 12px 6px;
 }

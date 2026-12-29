@@ -85,6 +85,7 @@ const record = z.discriminatedUnion("kind", [
     unit: z.enum(units),
     planItem: key.optional(),
     warmup: z.boolean().optional(),
+    // Preserve older records on sync and edits. New set inputs omit this flag.
     reserve: z.boolean().optional(),
   }),
   z.object({ ...common, kind: z.literal("supp"), name: z.enum(supplementKeys), amount: z.string().max(32) }),
@@ -152,10 +153,7 @@ export type Kind = Entry["kind"]
 export type Of<K extends Kind> = Extract<Entry, { kind: K }>
 export type Preferences = Of<"preferences">
 export type Workout = Of<"workout">
-export type SetInput = Pick<
-  Workout,
-  "name" | "kg" | "sets" | "reps" | "unit" | "planItem" | "warmup" | "reserve"
->
+export type SetInput = Pick<Workout, "name" | "kg" | "sets" | "reps" | "unit" | "planItem" | "warmup">
 export type Food = Of<"food">
 export type FoodItem = z.infer<typeof ingredient>
 export type Health = Of<"health">

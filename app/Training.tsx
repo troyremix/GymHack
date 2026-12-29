@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   Camera,
   ChevronDown,
@@ -8,11 +8,9 @@ import {
   Dumbbell,
   History,
   ListChecks,
-  Mic,
+  Keyboard,
   PencilLine,
   Plus,
-  RotateCcw,
-  Square,
   SquarePen,
   Sun,
   Trophy,
@@ -21,8 +19,8 @@ import { pretty, shortDate, timeOf, validDay } from "../lib/date"
 import { PersonalBests } from "./PersonalBests"
 import { assistedLift, exerciseKey, guideFor, guides, similar, exerciseNames } from "../lib/exercises"
 import { benchmarksOf, byKind, makeWorkout, type SetInput, type Workout, units } from "../lib/model"
-import { formatSet, groupSets } from "../lib/voice"
-import { interpret, speechEntries, type Spoken } from "../lib/training-speech"
+import { formatSet, groupSets } from "../lib/workout-text"
+import { inputEntries, interpret } from "../lib/training-input"
 import { sameWorkout, type Patch } from "../lib/journal"
 import {
   records,
@@ -34,7 +32,7 @@ import {
   progression,
   plannedSet,
 } from "../lib/training"
-import { RestStrip, readBack } from "./rest"
+import { RestStrip } from "./rest"
 import { progress } from "../lib/plan"
 import {
   Panel,
@@ -58,7 +56,7 @@ function setFrom(w: Workout): SetInput {
   return { name: w.name, sets: 1, kg: w.kg, reps: w.reps, unit: w.unit }
 }
 function Hero() {
-  const { open, speak, date, today, todayRows, day } = useApp()
+  const { open, date, today, todayRows, day } = useApp()
   const workouts = byKind(todayRows, "workout")
   const n = workouts.reduce((n, w) => n + w.sets, 0)
   const isToday = date === today
@@ -86,13 +84,13 @@ function Hero() {
           <p>
             {workouts.length
               ? `${groupSets(workouts).length} 个动作 · 最近 ${timeOf(workouts[0].created)}`
-              : "试说「卧推 80 公斤 8 次」"}
+              : "试试输入「卧推 60×8」"}
           </p>
         )}
         <div className="hero-actions">
-          <button className="btn primary voice-btn" onClick={speak}>
-            <Mic size={22} strokeWidth={2.4} />
-            语音记录
+          <button className="btn primary quick-workout-btn" onClick={() => open({ kind: "quickWorkout" })}>
+            <Keyboard size={22} />
+            文字快记
           </button>
           <button className="btn glass" aria-label="手动记录" onClick={() => open({ kind: "workout" })}>
             <PencilLine size={19} />
@@ -179,7 +177,7 @@ function QuickActions() {
   )
 }
 function TrainingLog() {
-  const { open, entries, todayRows, date, day, today, save } = useApp()
+  const { open, entries, todayRows, date, day, today } = useApp()
   const training = byKind(todayRows, "workout")
   const grouped = groupSets(training)
   const baselines = benchmarksOf(entries)
@@ -209,7 +207,6 @@ function TrainingLog() {
               baselines.find((item) => item.date <= date && similar(item.name, g.name)),
             )
             const best = stats.reasons.length > 0
-            const final = g.entries.find((w) => !w.warmup && w.unit === "次" && !!w.kg && !!w.reps)
             return (
               <div className="group" key={g.name}>
                 <button
@@ -232,9 +229,13 @@ function TrainingLog() {
                     </strong>
                     <small>
                       {g.sets} 组 ·{" "}
-                      {g.entries[0].reps === null
-                        ? "未记次数"
-                        : `最近一组 ${g.entries[0].reps} ${g.entries[0].unit}`}
+                      {g.entries[0].reps === null ? (
+                        "未记次数"
+                      ) : (
+                        <span>
+                          最近一组 {g.entries[0].reps} {g.entries[0].unit}
+                        </span>
+                      )}
                     </small>
                   </span>
                   <span className="row-amount">
@@ -280,21 +281,6 @@ function TrainingLog() {
                         <SquarePen size={16} />
                       </button>
                     ))}
-                    {final && (
-                      <button
-                        className="text-btn reserve-btn"
-                        aria-pressed={!!final.reserve}
-                        onClick={() =>
-                          save(
-                            [{ entry: { ...final, reserve: !final.reserve } }],
-                            final.reserve ? "已取消余力标记" : "下次会参考这次余力",
-                            true,
-                          )
-                        }
-                      >
-                        {final.reserve ? "✓ " : ""}最后一组还有余力
-                      </button>
-                    )}
                     <button
                       className="text-btn"
                       onClick={() => open({ kind: "workout", initial: setFrom(g.entries[0]) })}
@@ -395,7 +381,6 @@ export function WorkoutPanel({
   const [reps, repsSet] = useState(chosen.reps?.toString() || "")
   const [unit, setUnit] = useState(chosen.unit)
   const [warmup, warm] = useState(!!chosen.warmup)
-  const [reserve, capacity] = useState(!!chosen.reserve)
   const [when, setWhen] = useState(entry?.date || initialDate || date)
   const [manualError, err] = useState("")
   const [searching, setSearching] = useState(!chosen.name)
@@ -432,7 +417,6 @@ export function WorkoutPanel({
     reps: reps ? Number(reps) : null,
     unit,
     warmup: warmup || undefined,
-    reserve: (!warmup && reserve && !!kg && unit === "次") || undefined,
     planItem: when === (entry?.date || date) && similar(name, chosen.name) ? chosen.planItem : undefined,
   }
   const submit = async () => {
@@ -447,7 +431,7 @@ export function WorkoutPanel({
     }
     const patches: Patch[] = correctLast
       ? correctionPatches(
-          speechEntries({ date: when, items: [set], review: "", edit: correctLast }),
+          inputEntries({ date: when, items: [set], review: "", edit: correctLast }),
           correctLast,
         )
       : [{ entry: entry ? { ...entry, ...set, date: when } : makeWorkout(set, when) }]
@@ -554,18 +538,10 @@ export function WorkoutPanel({
           />
         </div>
         <Tabs options={units} value={unit} set={setUnit} label="记录单位" />
-        <div className="inline-actions">
-          <label className="checkbox">
-            <input type="checkbox" checked={warmup} onChange={(e) => warm(e.target.checked)} />
-            热身组
-          </label>
-          {!warmup && Number(kg) > 0 && unit === "次" && (
-            <label className="checkbox">
-              <input type="checkbox" checked={reserve} onChange={(e) => capacity(e.target.checked)} />
-              还有余力
-            </label>
-          )}
-        </div>
+        <label className="checkbox">
+          <input type="checkbox" checked={warmup} onChange={(e) => warm(e.target.checked)} />
+          热身组
+        </label>
         <p className="subtle">
           {warmup ? "热身不计入计划进度或加重建议。" : "自重填 0 kg，重量不明可留空。"}
         </p>
@@ -588,9 +564,8 @@ export function WorkoutPanel({
     </Panel>
   )
 }
-export function VoicePanel() {
+export function QuickWorkoutPanel() {
   const {
-    speech,
     save,
     close,
     date,
@@ -606,17 +581,35 @@ export function VoicePanel() {
     trainingUndo,
     rest,
   } = useApp()
-  const personal = benchmarksOf(entries).map((b) => b.name)
-  const { state, start, stop } = speech
   const [input, change] = useState("")
-  const [retry, setRetry] = useState(false)
-  const handled = useRef(0)
+  const field = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = field.current
+    const panel = el?.closest("dialog")
+    if (!el || !panel) return
+    el.focus({ preventScroll: true })
+    // iOS can shrink just the visual viewport while the keyboard is open.
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const fit = () => {
+      const offset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      panel.toggleAttribute("data-quick-compact", viewport.height < 420)
+      panel.style.setProperty("--quick-height", viewport.height + "px")
+      panel.style.setProperty("--quick-bottom", offset + "px")
+    }
+    fit()
+    viewport.addEventListener("resize", fit)
+    viewport.addEventListener("scroll", fit)
+    return () => {
+      viewport.removeEventListener("resize", fit)
+      viewport.removeEventListener("scroll", fit)
+    }
+  }, [])
+  const personal = useMemo(() => benchmarksOf(entries).map((b) => b.name), [entries])
   const rows = byKind(todayRows, "workout")
   const last = rows[0]
-  const [loop, continuous] = useState(false)
-  const [receipt, confirm] = useState("")
-  const [correcting, setCorrecting] = useState<Workout | null>(null)
-  const [amount, setAmount] = useState("")
+  const value = input.trim()
+  const result = interpret(value, date, rows, today, Date.now(), personal)
   const undo =
     last &&
     trainingUndo?.workouts.at(-1)?.id === last.id &&
@@ -629,25 +622,17 @@ export function VoicePanel() {
       ? trainingUndo
       : null
   const next = nextUp(day, rows)?.next
-  const active = state.status === "listening" || state.status === "processing"
-  const action = (value: string) => {
-    const parsed = interpret(value, date, rows, today, Date.now(), personal)
-    if (parsed.context && last && next && !similar(last.name, next.name))
-      parsed.review = [parsed.review, "计划下一项是" + next.name + "，请确认继续" + last.name]
-        .filter(Boolean)
-        .join("。")
-    if (parsed.restOnly && (!last || last.warmup || date !== today))
-      parsed.review = "今天还没有可以开始计时的正式组"
-    return parsed
-  }
-  const occupied = (value: string) => {
-    if (!day || !/(?:被占|占着|有人(?!帮|扶|保护)|没空|用不了|占用)/.test(value)) return
-    const name = value.match(exerciseNames(personal))?.[0]
-    return name ? day.exercises.find((e) => similar(e.name, name)) : nextUp(day, rows)?.next
-  }
-  const result = action(input)
-  const swap = !result.undo && occupied(input)
+  const occupied = day && /被占|占着|有人(?!帮|扶|保护)|没空|用不了|占用/.test(value)
+  const name = occupied && value.match(exerciseNames(personal))?.[0]
+  const swap = !result.undo && occupied && (name ? day.exercises.find((e) => similar(e.name, name)) : next)
   const switchTo = result.context && last && next && !similar(last.name, next.name) ? next : null
+  const review = [
+    result.review,
+    switchTo && "计划下一项是" + switchTo.name + "，请确认继续" + last.name,
+    result.restOnly && (!last || last.warmup || date !== today) && "今天还没有可以开始计时的正式组",
+  ]
+    .filter(Boolean)
+    .join("。")
   const target = result.undo?.target
   const canUndo =
     !!undo &&
@@ -659,55 +644,32 @@ export function VoicePanel() {
         target.unit === last.unit &&
         target.sets === last.sets &&
         !!target.warmup === !!last.warmup))
-  const valid = result.undo
-    ? canUndo
-    : result.restOnly
-      ? !!result.rest && !result.review
-      : !!swap || (result.items.length > 0 && !result.items.some((w) => validation(w)))
-  const retryListen = () => {
-    setError("")
-    setRetry(false)
-    if (loop) window.speechSynthesis?.cancel()
-    start()
-  }
-  useEffect(() => {
-    if (loop) return () => window.speechSynthesis?.cancel()
-  }, [loop])
-  const revert = async () => {
-    if (!canUndo || !undo || busy) return
-    speech.reset()
-    window.speechSynthesis?.cancel()
-    setError("")
-    if (await undo.revert()) {
-      change("")
-      confirm("已撤销")
-      if (!loop) close()
-    } else setError("撤销失败，请在训练记录中核对")
-  }
-  const saveText = async (value: string, correction?: Spoken) => {
-    const parsed = correction ?? action(value)
-    if (parsed.undo) return
-    if (parsed.restOnly) {
-      if (parsed.review || !parsed.rest || !last || last.warmup || date !== today) return
-      rest.start(last, parsed.rest)
-      if (loop) {
-        confirm(last.name + " · " + formatSet(last))
-        speech.reset()
-        change("")
-      } else close()
+  const invalid = result.items.map(validation).find(Boolean)
+  const valid =
+    !!value &&
+    (result.undo
+      ? canUndo
+      : result.restOnly
+        ? !!result.rest && !review
+        : !!swap || (result.items.length > 0 && !invalid))
+  const submit = async () => {
+    if (!valid || busy) return
+    if (result.undo) {
+      if (undo && (await undo.revert())) close()
+      else setError("撤销失败，请在训练记录中核对")
       return
     }
-    const taken = !correction && occupied(value)
-    if (taken) {
-      showSwaps(taken.id)
+    if (result.restOnly && result.rest && last) {
+      rest.start(last, result.rest)
+      close()
       return
     }
-    if (!parsed.items.length || parsed.items.some((w) => validation(w))) {
-      setError("请核对动作、重量和组次")
+    if (swap) {
+      showSwaps(swap.id)
       return
     }
-    const saved = speechEntries(parsed)
-    if (!parsed.edit && parsed.date === date && day) {
+    const saved = inputEntries(result)
+    if (!result.edit && result.date === date && day) {
       const prior = [...rows]
       for (const w of saved) {
         const done = progress(day, prior)
@@ -719,82 +681,29 @@ export function VoicePanel() {
       }
     }
     const row = saved.at(-1)!
-    const message = parsed.edit
+    const message = result.edit
       ? "已改上一组 · " + row.name + " · " + formatSet(row)
       : saved.length === 1
         ? row.name + " · " + formatSet(row)
-        : shortDate(parsed.date) + " 已记录 " + saved.length + " 条训练"
+        : shortDate(result.date) + " 已记录 " + saved.length + " 条训练"
     const timed =
-      !parsed.edit &&
+      !result.edit &&
       !/补记|补录/.test(value) &&
       !row.warmup &&
       saved.length === 1 &&
       row.sets === 1 &&
-      parsed.date === today
+      result.date === today
     const seconds = timed
-      ? parsed.rest || restSeconds(forSet(day, row)?.note) || restSeconds(day?.note) || 90
+      ? result.rest || restSeconds(forSet(day, row)?.note) || restSeconds(day?.note) || 90
       : false
-    if (await save(correctionPatches(saved, parsed.edit), message, true, seconds)) {
-      setDate(parsed.date)
-      if (loop && parsed.date === today) {
-        const count =
-          rows.filter((w) => !w.warmup && similar(w.name, row.name)).reduce((n, w) => n + w.sets, 0) +
-          (parsed.edit ? 0 : row.sets)
-        const upcoming = nextUp(day, parsed.edit ? rows : [...saved, ...rows])
-        const cue = upcoming && !similar(upcoming.next.name, row.name) ? "，接下来" + upcoming.next.name : ""
-        const kg = row.kg === 0 ? "自重" : row.kg === null ? "" : pretty(row.kg, 2) + " kg"
-        const reps = row.reps ? row.reps + row.unit : ""
-        const unit = row.warmup ? "热身" : "第" + count + "组"
-        const reserve = row.reserve ? "还有余力" : ""
-        const detail = [row.name, kg, reps, unit, reserve].filter(Boolean).join("，")
-        const summary = [row.name, [kg, reps].filter(Boolean).join(" × ")].filter(Boolean).join(" ")
-        const single = parsed.edit || (saved.length === 1 && row.sets === 1)
-        const heard = single
-          ? (parsed.edit ? "已修改，" : "") + detail + (seconds ? "，休息" + seconds + "秒" + cue : "")
-          : message
-        confirm(
-          single ? [parsed.edit && "已修改", summary, unit, reserve].filter(Boolean).join(" · ") : message,
-        )
-        setCorrecting(null)
-        change("")
-        speech.reset()
-        readBack(heard)
-      } else close()
-    } else setRetry(true)
-  }
-  useEffect(() => {
-    change(state.text)
-    if (state.status !== "ready" || !state.auto || handled.current === state.token) return
-    handled.current = state.token
-    const parsed = action(state.text)
-    if (
-      !parsed.undo &&
-      (occupied(state.text) ||
-        (!parsed.review &&
-          (parsed.restOnly || (parsed.items.length && !parsed.items.some((w) => validation(w))))))
-    )
-      void saveText(state.text)
-  }, [state])
-  const fallback = state.status === "fallback"
-  const editLast = () => {
-    if (!correcting || !sameWorkout(last, correcting)) {
-      setError("上一组已变更，请重新核对")
-      return
+    if (await save(correctionPatches(saved, result.edit), message, true, seconds)) {
+      setDate(result.date)
+      close()
     }
-    const set = {
-      ...setFrom(correcting),
-      reps: Number(amount),
-      planItem: correcting.planItem,
-      warmup: correcting.warmup,
-    }
-    void saveText("", { date: correcting.date, items: [set], edit: correcting, review: "" })
   }
-  const undoLabel = undo && (undo.workouts.length > 1 || last.sets > 1) ? "撤销本次记录" : "撤销"
-  const showReceipt = loop && receipt && !input && state.status === "idle"
   const actionLabel = () => {
     if (result.undo) return "确认撤销"
     if (result.restOnly) return "开始休息"
-    if (retry) return "重试保存"
     if (swap) return "查看替代动作"
     if (result.edit) return "修改上一组"
     if (result.context && last?.warmup && !result.items[0]?.warmup) return "确认记为正式组"
@@ -803,202 +712,108 @@ export function VoicePanel() {
   }
   return (
     <Panel
-      title="语音记录"
+      title="文字快记"
       footer={
-        correcting ? (
-          <Submit disabled={!Number(amount) || Number(amount) === correcting.reps} onClick={editLast}>
-            保存修改
-          </Submit>
-        ) : (
-          !active &&
-          !showReceipt && (
-            <Submit disabled={!valid} onClick={result.undo ? revert : () => saveText(input)}>
-              {actionLabel()}
-            </Submit>
-          )
-        )
+        <Submit disabled={!valid} onClick={submit}>
+          {actionLabel()}
+        </Submit>
       }
     >
-      <div className="speech-input stack">
-        {loop && (
-          <RestStrip
-            onTime={() => {
-              if (receipt && !correcting && !active && !input && !busy && state.status === "idle")
-                retryListen()
-            }}
-          />
-        )}
-        {correcting ? (
-          <div className="speech-result">
-            <strong>
-              {correcting.name} · {correcting.sets > 1 ? "仅修改最后一组" : "修改上一组"}
-            </strong>
-            <Numeric
-              label={correcting.unit === "次" ? "实际次数" : "实际时长"}
-              suffix={correcting.unit}
-              value={amount}
-              set={setAmount}
-              min={1}
-              max={86400}
-              integer
-              adjust
-            />
-            <button
-              className="text-btn"
-              disabled={busy}
-              onClick={() => {
-                setCorrecting(null)
-                setError("")
-              }}
-            >
-              取消修改
-            </button>
+      <div className="quick-entry stack">
+        <textarea
+          ref={field}
+          rows={2}
+          value={input}
+          aria-label="训练内容"
+          placeholder="输入训练，如卧推 60×8"
+          autoCorrect="off"
+          spellCheck={false}
+          autoCapitalize="none"
+          maxLength={500}
+          onChange={(e) => {
+            change(e.target.value)
+            setError("")
+          }}
+        />
+        {!value ? (
+          <div className="quick-guide">
+            <p>
+              <b>卧推 60 8</b>
+              <span>60 kg × 1 组 × 8 次</span>
+            </p>
+            <p>
+              <b>卧推 60 3 8</b>
+              <span>60 kg × 3 组 × 8 次</span>
+            </p>
+            {last && <small>上组是{last.name}，可直接输入「8次」或「上一组改成7次」。</small>}
           </div>
         ) : (
-          <>
-            <button
-              className={"mic-disc" + (active ? " listening" : "")}
-              aria-label={active ? "结束识别" : "重新说一次"}
-              onClick={active ? stop : retryListen}
-              disabled={busy}
-            >
-              {active ? <Square size={24} fill="currentColor" /> : <Mic size={32} />}
-            </button>
-            <div className="speech-label">
-              <strong>
-                {state.status === "processing"
-                  ? "正在识别…"
-                  : active
-                    ? "正在听，直接说出这一组"
-                    : fallback
-                      ? "使用键盘听写，或点击重试"
-                      : showReceipt
-                        ? receipt
-                        : "核对这次记录"}
-              </strong>
-              <p>
-                {state.reason ||
-                  (showReceipt
-                    ? "点麦克风可随时继续"
-                    : last
-                      ? "可以说「这组七次」或「上一组改成七次」"
-                      : "例如「深蹲 100 公斤，5 组，每组 5 次」")}
-              </p>
-            </div>
-            {showReceipt && undo && (
-              <div className="receipt-actions">
-                <button
-                  className="text-btn"
-                  disabled={busy}
-                  onClick={() => {
-                    speech.reset()
-                    window.speechSynthesis?.cancel()
-                    setError("")
-                    setAmount(last.reps?.toString() ?? "")
-                    setCorrecting(last)
-                  }}
-                >
-                  <SquarePen size={16} />
-                  {last.unit === "次" ? "改次数" : "改时长"}
-                </button>
-                <button className="text-btn" disabled={busy} onClick={revert}>
-                  <RotateCcw size={16} />
-                  {undoLabel}
-                </button>
-              </div>
+          <div className="quick-result" aria-live="polite" aria-atomic="true">
+            <strong>
+              {swap ? "器械被占 · " : result.edit ? "修改上一组 · " : ""}
+              {shortDate(result.date)}
+              {result.date === today ? " · 今天" : ""}
+            </strong>
+            {!swap &&
+              result.items.map((w, i) => (
+                <div className="line" key={i}>
+                  <b>
+                    {w.name}
+                    {w.warmup ? " · 热身" : ""}
+                  </b>
+                  <span>{formatSet(w)}</span>
+                </div>
+              ))}
+            {result.undo ? (
+              <p>{canUndo ? "待撤销 · " + undo?.message : "没有匹配的可撤销记录，未更改训练。"}</p>
+            ) : swap ? (
+              <p>{swap.name} · 可调整顺序或换一个动作</p>
+            ) : (
+              <>
+                {(invalid || review) && <p className="subtle">{invalid || review}</p>}
+                {result.restOnly && !review && <p>休息 {result.rest} 秒，不新增训练组。</p>}
+              </>
             )}
-            <textarea
-              rows={result.items.length > 1 ? 3 : 2}
-              value={input}
-              readOnly={active}
-              placeholder={active ? "说完后会自动记录…" : "输入，或点系统键盘上的麦克风听写"}
-              aria-label="训练口述"
-              onChange={(e) => {
-                change(e.target.value)
-                setError("")
-              }}
-              maxLength={500}
-            />
-            {date === today && (
-              <label className="checkbox loop-switch">
-                <input type="checkbox" checked={loop} onChange={(e) => continuous(e.target.checked)} />
-                连续跟练 · 播报后，休息结束自动听下一组
-              </label>
+            {switchTo && result.items.length === 1 && (
+              <button
+                className="btn light"
+                disabled={busy}
+                onClick={() =>
+                  open({
+                    kind: "workout",
+                    initial: {
+                      ...result.items[0],
+                      name: switchTo.name,
+                      planItem: switchTo.id,
+                      kg: null,
+                      warmup: undefined,
+                    },
+                    initialDate: result.date,
+                    dayId: day?.id,
+                  })
+                }
+              >
+                改记{switchTo.name}
+              </button>
             )}
-            {input && !active && (
-              <div className="speech-result">
-                <strong>
-                  {swap ? "器械被占 · " : result.edit ? "修改上一组 · " : ""}
-                  {shortDate(result.date)}
-                  {result.date === today ? " · 今天" : ""}
-                </strong>
-                {!swap &&
-                  result.items.map((w, i) => (
-                    <div className="line" key={i}>
-                      <b>
-                        {w.name}
-                        {w.warmup ? " · 热身" : w.reserve ? " · 还有余力" : ""}
-                      </b>
-                      <span>{formatSet(w)}</span>
-                    </div>
-                  ))}
-                {result.undo ? (
-                  <p>{canUndo ? "待撤销 · " + undo?.message : "没有匹配的可撤销记录，未更改训练。"}</p>
-                ) : !swap && result.review ? (
-                  <p className="subtle">{result.review}。可直接修改上方文字。</p>
-                ) : (
-                  result.restOnly && <p>休息 {result.rest} 秒，不新增训练组。</p>
-                )}
-                {switchTo && result.items.length === 1 && (
-                  <button
-                    className="btn light"
-                    onClick={() =>
-                      open({
-                        kind: "workout",
-                        initial: {
-                          ...result.items[0],
-                          name: switchTo.name,
-                          planItem: switchTo.id,
-                          kg: null,
-                          reserve: undefined,
-                          warmup: undefined,
-                        },
-                        initialDate: result.date,
-                        dayId: day?.id,
-                      })
-                    }
-                  >
-                    改记{switchTo.name}
-                  </button>
-                )}
-              </div>
-            )}
-            {!active && (
-              <div className="split">
-                <button className="text-btn" onClick={retryListen}>
-                  <RotateCcw size={16} />
-                  重新说
-                </button>
-                {!result.undo && !result.restOnly && result.items.length <= 1 && (
-                  <button
-                    className="text-btn"
-                    onClick={() =>
-                      open({
-                        kind: "workout",
-                        correctLast: result.edit,
-                        initial: result.items[0],
-                        initialDate: result.date,
-                      })
-                    }
-                  >
-                    <PencilLine size={16} />
-                    手动填写
-                  </button>
-                )}
-              </div>
-            )}
-            {active && <p className="subtle center">说完即可，也可以点方块结束。记录后可撤销。</p>}
-          </>
+          </div>
+        )}
+        {!result.undo && !result.restOnly && !swap && result.items.length <= 1 && (
+          <button
+            className="text-btn"
+            disabled={busy}
+            onClick={() =>
+              open({
+                kind: "workout",
+                correctLast: result.edit,
+                initial: result.items[0],
+                initialDate: result.date,
+              })
+            }
+          >
+            <PencilLine size={16} />
+            手动填写
+          </button>
         )}
       </div>
     </Panel>

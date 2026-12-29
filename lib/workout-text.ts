@@ -4,7 +4,7 @@ import { dayKey, pretty, shift } from "./date"
 import { makeWorkout, type SetInput, type Workout } from "./model"
 import { restSeconds } from "./training"
 
-export type SpeechResult = { date: string; items: SetInput[]; review: string }
+export type WorkoutTextResult = { date: string; items: SetInput[]; review: string }
 const loadPattern = /(\d+(?:\.\d+)?)\s*(公斤|千克|kg[s]?|kilograms?|kilos?|磅|lbs?|pounds?|斤)/gi
 const countPattern = /(\d+)\s*(个|下|次|遍|发|rep(?:etition)?s?|秒钟?|分钟?|seconds?|mins?|minutes?)/gi
 const setPattern = /(\d+)\s*(?:组|組|sets?)/gi
@@ -39,21 +39,21 @@ export function groupSets(workouts: Workout[]) {
 }
 
 // IndexedDB orders equal timestamps by UUID. Break ties so "再来一组"
-// refers to the final set spoken, including when several were logged together.
-export function workoutsFromSpeech(parsed: SpeechResult, now = Date.now()) {
+// refers to the final set entered, including when several were logged together.
+export function workoutsFromText(parsed: WorkoutTextResult, now = Date.now()) {
   return parsed.items.map((item, index) => ({
     ...makeWorkout(item, parsed.date),
     created: now - (parsed.items.length - 1 - index),
   }))
 }
 
-// Keep spoken names intact (e.g. 三头下压). Remove non-workout numbers before
-// parsing the set, including when the speaker only says "七个，歇两分钟".
+// Keep exercise names intact (e.g. 三头下压). Remove timer and effort numbers
+// before parsing the set, including short entries such as "七个，歇两分钟".
 const restCue =
   /(?:组间(?:休息)?|休息|歇(?:息|一下)?|间歇|rest)\s*[:为约]*\s*([0-9.点零〇一幺二两兩三四五六七八九十百半]+\s*(?:分钟?(?:\s*(?:半|[0-9零一二两三四五六七八九十]+\s*秒钟?))?|秒钟?|seconds?|secs?|s|minutes?|mins?|m|\s*:\s*\d{2}))/gi
-const reserveCue =
-  /(?:感觉)?(?:还(?:可以|能)(?:再)?(?:做|推|来|拉|举)?\s*[0-9零一二两三四五六七八九十]+\s*(?:次|个|下)|(?:没(?:有)?|还?有|留了?|保留了?)(?:\s*[0-9零一二两三四五六七八九十]+\s*(?:次|个|下))?余力)了?[\s,。!、]*$/
-export function workoutSpeech(raw: string) {
+const effortNote =
+  /(?:感觉)?(?:还(?:可以|能)(?:再)?(?:做|推|来|拉|举)?\s*[0-9零一二两三四五六七八九十]+\s*(?:次|个|下)|(?:没(?:有)?|还?有|留了?|保留了?)(?:\s*[0-9零一二两三四五六七八九十]+\s*(?:次|个|下))?余力|(?:余力|RIR)\s*[:=]?\s*[0-9零一二两三四五六七八九十]+\s*(?:次|个|下)?)了?[\s,。!、]*$/i
+export function prepareWorkoutText(raw: string) {
   let text = raw
     .normalize("NFKC")
     .trim()
@@ -67,29 +67,33 @@ export function workoutSpeech(raw: string) {
       text,
     )
   )
-    blocked = "这次尝试未计入。请只说实际完成的组数和次数"
+    blocked = "这次尝试未计入。请只填写实际完成的组数和次数"
   else if (/打算|准备|待会|等会|想试|试试|明天|目标|计划/.test(text)) blocked = "请在完成后记录实际重量和次数"
   else if (/不是|借力|(?:有人|别人|教练|搭档)(?:帮|扶|保护)/.test(text))
-    blocked = "请核对实际完成的次数，纠错时可以说「上一组改成七次」"
+    blocked = "请核对实际完成的次数，纠错时可输入「上一组改成七次」"
   let rest: number | undefined
   text = text
     .replace(restCue, (_, duration: string) => {
       const seconds = restSeconds("休息" + duration)
-      if (!seconds || rest !== undefined) blocked = "请只说一个休息时间，范围是 5 至 900 秒"
+      if (!seconds || rest !== undefined) blocked = "请填写一个休息时间，范围是 5 至 900 秒"
       rest = seconds
       return " "
     })
     .trim()
   if (rest && /(?:到|至|或|或者|[-–~])\s*\d+\s*(?:分|秒)/.test(numbers(text)))
-    blocked = "请只说一个明确的休息时间"
-  const cue = reserveCue.exec(text)
-  const reserve = cue ? !/没|(?:^|\D)0\s*(?:次|个|下)/.test(numbers(cue[0])) : undefined
-  if (cue) text = text.slice(0, cue.index).trim()
+    blocked = "请填写一个明确的休息时间"
+  text = text.replace(effortNote, "").replace(/[\s,。!、]+$/, "")
+  if (
+    /(?:[0-9零一二两三四五六七八九十百]|公斤|千克|kg|斤|磅|lbs?|组)\s*[×✕✖*x](?!\s*[0-9零一二两三四五六七八九十百])/i.test(
+      text,
+    )
+  )
+    blocked ||= "请补全乘号后的数字"
   if (/余力|还能(?:再)?(?:做|推|来|拉|举)|(?:休息|歇|间歇)\s*[0-9一二两三四五六七八九十百半]/.test(text))
-    blocked ||= "请分开说实际完成的次数和休息时间"
-  return { text, blocked, rest, reserve }
+    blocked ||= "请将实际次数与休息时间分开填写"
+  return { text, blocked, rest }
 }
-function spokenNumbers(s: string) {
+function normalizeSetNumbers(s: string) {
   return numbers(s)
     .toLowerCase()
     .replace(
@@ -111,6 +115,7 @@ function spokenNumbers(s: string) {
     )
     .replace(/(?<=\d)[,，](?=\d{3}(?:\D|$))/g, "")
     .replace(/(?<=\d)\s*(乘以|乘|×|✕|\*|✖|叉|by|x)\s*(?=\d)/gi, "x")
+    .replace(/(?<=\d)x(?=\d+\s*组)/g, " ")
     .replace(/(公斤|千克|kg|磅|lb|斤|组|次|个|下)\s*(乘以|乘|×|✕|\*|✖|by|x)\s*(?=\d)/gi, "$1 ")
     .replace(/(做|来|完成|练|推|拉)了?/g, " ")
     .replace(/(每组|1组)\s*(?:是|为)?\s*(?=\d+(?:个|次|下|秒|遍))/, (m) => (m.includes("每") ? " " : m))
@@ -120,15 +125,34 @@ function spokenNumbers(s: string) {
     .trim()
 }
 type Segment = { set: SetInput; reason: string }
+
+// Explicit units take precedence. Two unlabeled values mean weight × reps
+// for loaded exercises, but sets × reps for bodyweight exercises.
+const compactSet =
+  /^(\d+(?:\.\d+)?)\s*(公斤|kg|斤|磅|lbs?)?(x|\s+)(\d+)(?:(x|\s+)(\d+))?\s*(次|个|下|秒|分钟)?$/i
+function expandCompact(text: string, name: string) {
+  const expression = text.trim().replace(/^[,、:\s]+/, "")
+  const mode = expression.match(/^(自重|徒手|负重)\s*/)?.[0]
+  const match = compactSet.exec(expression.slice(mode?.length ?? 0))
+  if (!match) return { text, reason: "" }
+  const [, first, weightUnit, separator, second, between, third, unit] = match
+  const countUnit = unit || (name === "平板支撑" ? "秒" : "次")
+  if (!third && !weightUnit && !mode?.startsWith("负重") && (mode || guideFor(name)?.body))
+    return { text: "自重" + first + "组" + second + countUnit, reason: "" }
+  const ambiguous = third && !separator.trim() && !between.trim() && +second > +third
+  return {
+    text: first + (weightUnit || "kg") + (third ? second + "组" : "") + (third || second) + countUnit,
+    reason: ambiguous ? "已按重量、组数、次数填写，请核对顺序" : "",
+  }
+}
 function parseSegment(name: string, raw: string, inherited: number | null): Segment {
-  let text = raw
-  let reason = ""
+  let { text, reason } = expandCompact(raw, name)
   if (
     /(?:不要|别记|删除|取消|没做|取消|大约|或者|可能|目标|计划|预计|明天|[?？]|(?:\d)\s*[-~到至]\s*\d)/.test(
       text,
     )
   )
-    reason = "听到了范围或不确定的说法，请核对数字"
+    reason = "输入包含范围或不确定的表述，请核对数字"
   const loads = [...text.matchAll(loadPattern)]
   let kg: number | null = loads.length ? kilograms(+loads[0][1], loads[0][2]) : null
   if (loads.length > 1) reason = "有多个重量，请确认每组"
@@ -159,7 +183,7 @@ function parseSegment(name: string, raw: string, inherited: number | null): Segm
   }
   const setMarks = [...text.matchAll(setPattern)]
   if (setMarks.length) {
-    if (x || setMarks.length > 1) reason = "听到多处组数，请核对"
+    if (x || setMarks.length > 1) reason = "输入了多处组数，请核对"
     sets = +setMarks[0][1]
   }
   text = text.replace(setPattern, " ")
@@ -179,12 +203,12 @@ function parseSegment(name: string, raw: string, inherited: number | null): Segm
     reps = loose.shift()!
     if (loose.length && setMarks.length === 0) {
       sets = loose.shift()!
-      reason = "没有听清组数与次数的顺序，请核对"
+      reason = "组数与次数的顺序不明确，请核对"
     }
   }
   if (loose.length) reason = "还有未识别的数字，请核对"
   if (kg === null && reps === null) reason = "还需要重量或每组次数"
-  if (kg === null && !body && reps !== null) reason = "未听到重量，请确认或补上重量"
+  if (kg === null && !body && reps !== null) reason = "未填写重量，请确认或补上重量"
   if (
     sets > 100 ||
     sets < 1 ||
@@ -239,17 +263,17 @@ function cleanPrefix(s: string) {
     .trim()
 }
 export function parseWorkout(
-  raw: string | ReturnType<typeof workoutSpeech>,
+  raw: string | ReturnType<typeof prepareWorkoutText>,
   chosen = dayKey(),
   last?: SetInput,
   now = dayKey(),
   personal: string[] = [],
-): SpeechResult {
-  const speech = typeof raw === "string" ? workoutSpeech(raw) : raw
-  if (speech.blocked) return { date: chosen, items: [], review: speech.blocked }
-  if (relativeLoad.test(numbers(speech.text)))
+): WorkoutTextResult {
+  const inputText = typeof raw === "string" ? prepareWorkoutText(raw) : raw
+  if (inputText.blocked) return { date: chosen, items: [], review: inputText.blocked }
+  if (relativeLoad.test(numbers(inputText.text)))
     return { date: chosen, items: [], review: "请确认调整后的总重量" }
-  const input = speech.text.replace(/臥推/g, "卧推").replace(/啞鈴/g, "哑铃").replace(/槓鈴/g, "杠铃")
+  const input = inputText.text.replace(/臥推/g, "卧推").replace(/啞鈴/g, "哑铃").replace(/槓鈴/g, "杠铃")
   const date = /前天/.test(input)
     ? shift(now, -2)
     : /昨天|昨日|yesterday/i.test(input)
@@ -261,8 +285,7 @@ export function parseWorkout(
     /前天|昨天|昨日|今天|今日|yesterday|today|刚才|刚刚|一共|记一下|记录一下|帮我记一下|帮我记录一下|记一笔|这是一次/gi,
     " ",
   )
-  if (!stripped.trim())
-    return { date, items: [], review: "说出动作和重量，例如「卧推 80 公斤，3 组，每组 8 次」" }
+  if (!stripped.trim()) return { date, items: [], review: "输入动作和重量，例如「高位下拉 52.5×10」" }
   const repeat = numbers(stripped.trim()).match(
     /^(?:再来|再做了?|又做了?|继续|再加|加|再记|同样的?)\s*(\d+)\s*组[。!！. ]*$/,
   )
@@ -290,6 +313,8 @@ export function parseWorkout(
       : ""
   const matches = [...stripped.matchAll(exerciseNames(personal))]
   const parts: { name: string; content: string }[] = []
+  const continuation =
+    !matches.length && last && chosen === date && compactSet.test(normalizeSetNumbers(stripped))
   if (matches.length) {
     let nextPhase = ""
     matches.forEach((match, i) => {
@@ -309,6 +334,8 @@ export function parseWorkout(
         name = canonical(extra + match[0])
       parts.push({ name, content: prefix + " " + suffix })
     })
+  } else if (continuation && last) {
+    parts.push({ name: last.name, content: stripped })
   } else {
     const prefix = stripped.match(
       /^([^\d〇零一幺二两三四五六七八九十百千万.，,:]+?)(?=[\d〇零一幺二两三四五六七八九十百千万])/,
@@ -324,24 +351,25 @@ export function parseWorkout(
     } else if (last && /^(?:再|又|加|换|减|第|继续|还是|同样)/.test(stripped.trim())) {
       parts.push({ name: last.name, content: stripped })
       review = "沿用上一个动作，请确认"
-    } else return { date, items: [], review: "没听清动作名称，可以改文字或手动填写" }
+    } else return { date, items: [], review: "请补充动作名称，或改用手动填写" }
   }
   const items: SetInput[] = []
   for (const part of parts) {
     let inherited: number | null = null
-    const content = spokenNumbers(part.content)
+    const content = normalizeSetNumbers(part.content)
     const group: SetInput[] = []
     let warmup = false
     for (const line of splitLoads(content)) {
       if (/热身|暖身/.test(line)) {
         warmup = true
-        if (/工作组|正式组/.test(line)) review ||= "请分开说明热身组和正式组"
+        if (/工作组|正式组/.test(line)) review ||= "请将热身组和正式组分开填写"
       } else if (/工作组|正式组/.test(line)) {
         if (warmup) inherited = null
         warmup = false
       }
-      const result = parseSegment(part.name, line, inherited)
+      const result = parseSegment(part.name, line.replace(/热身组?|暖身组?|工作组|正式组/g, ""), inherited)
       if (warmup) result.set.warmup = true
+      if (continuation && last?.planItem) result.set.planItem = last.planItem
       inherited = result.set.kg
       group.push(result.set)
       review = review || result.reason
@@ -369,9 +397,7 @@ export function parseWorkout(
     }
     items.push(...group)
   }
-  if (!items.length) review ||= "请说出实际完成的重量或次数"
-  const final = items.at(-1)
-  if (speech.reserve && final && !final.warmup && final.unit === "次" && final.kg) final.reserve = true
+  if (!items.length) review ||= "请填写实际完成的重量或次数"
   if (items.length > 20) review = "这段内容较长，建议拆开记录"
   return { date, items, review }
 }

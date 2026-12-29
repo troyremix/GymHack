@@ -316,7 +316,7 @@ test("profile, targets, historic goals and macros survive account sync, includin
   sql.close()
 })
 
-test("a stale voice receipt cannot undo another edit or partially restore a split set", async (t) => {
+test("a stale undo cannot overwrite another edit or partially restore a split set", async (t) => {
   const journal = new Journal(
     "receipt",
     () => {},

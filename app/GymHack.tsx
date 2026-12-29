@@ -39,9 +39,8 @@ import { useRest } from "./rest"
 import { forSet, restSeconds, sessionDay } from "../lib/training"
 import { dayForDate } from "../lib/plan"
 import { useJournal } from "./useJournal"
-import { useSpeech } from "./speech"
 import { Panel, AppContext, useApp, type Tab, type Toast, type Sheet, type Ctx } from "./shared"
-import { Today, WorkoutPanel, VoicePanel } from "./Training"
+import { Today, WorkoutPanel, QuickWorkoutPanel } from "./Training"
 import { PlanPage, PlanImport } from "./Plan"
 import { FoodPage, FoodPanel, DueBell } from "./Nutrition"
 import { PreferencesPanel } from "./Goals"
@@ -278,10 +277,8 @@ function SyncPanel() {
         <section>
           <LockKeyhole size={23} />
           <div>
-            <h3>语音与健康数据</h3>
-            <p>
-              语音由系统或浏览器服务识别，可能需要联网。应用不保存录音。健康文件在本机解析，只同步你确认的数值。
-            </p>
+            <h3>训练与健康数据</h3>
+            <p>文字快记和健康文件在本机解析，只同步你确认的记录。</p>
           </div>
         </section>
         <section>
@@ -301,8 +298,8 @@ function SheetView({ sheet }: { sheet: Sheet }) {
       return <CalendarPanel />
     case "sync":
       return <SyncPanel />
-    case "voice":
-      return <VoicePanel />
+    case "quickWorkout":
+      return <QuickWorkoutPanel />
     case "workout":
       return <WorkoutPanel {...sheet} />
     case "planImport":
@@ -329,7 +326,6 @@ function SheetView({ sheet }: { sheet: Sheet }) {
 export default function GymHack({ account }: { account: string }) {
   const journal = useJournal(account)
   const { entries, sync } = journal
-  const speech = useSpeech()
   const [swap, setSwap] = useState("")
   const [tab, setTab] = useState<Tab>("today")
   const [date, changeDate] = useState("")
@@ -404,12 +400,10 @@ export default function GymHack({ account }: { account: string }) {
   const day = sessionDay(dayForDate(days, date, session?.day), session)
   const rest = useRest(account, entries, sync === "opening" ? "" : today)
   const close = () => {
-    speech.reset()
     setSheet(null)
     setError("")
   }
   const open = (s: Sheet) => {
-    if (s.kind !== "voice") speech.reset()
     setToast(null)
     setError("")
     setSheet(s)
@@ -421,10 +415,6 @@ export default function GymHack({ account }: { account: string }) {
     setTab(newTab)
     history.replaceState(null, "", location.pathname + location.search + "#" + newTab)
     window.scrollTo(0, 0)
-  }
-  const speak = () => {
-    open({ kind: "voice" })
-    speech.start()
   }
   const save: Ctx["save"] = async (patches, message, undo = false, seconds) => {
     if (lock.current) return false
@@ -480,7 +470,7 @@ export default function GymHack({ account }: { account: string }) {
           setBusy(false)
         }
       }
-      // The short-lived toast and the voice panel share one atomic undo.
+      // The short-lived toast and the quick entry panel share one atomic undo.
       setTrainingUndo(
         undo && message && workouts.length && workouts.length === patches.length
           ? {
@@ -526,8 +516,6 @@ export default function GymHack({ account }: { account: string }) {
     go,
     open,
     close,
-    speak,
-    speech,
     rest,
     trainingUndo,
     swap,

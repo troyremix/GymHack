@@ -1,5 +1,5 @@
 "use client"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Timer } from "lucide-react"
 import { byKind, type Workout, type Entry } from "../lib/model"
 import { dayKey, pad, pretty } from "../lib/date"
@@ -49,20 +49,9 @@ export function useRest(account: string, entries: Entry[], today: string) {
   }
   return { timer, owner, start, extend, write }
 }
-export function readBack(text: string) {
-  if (document.visibilityState !== "visible" || !window.speechSynthesis || !window.SpeechSynthesisUtterance)
-    return
-  try {
-    const message = new SpeechSynthesisUtterance(text.replace(/kg/g, "公斤"))
-    message.lang = "zh-CN"
-    window.speechSynthesis.cancel()
-    window.speechSynthesis.speak(message)
-  } catch {}
-}
-export function RestStrip({ onTime }: { onTime?: () => void }) {
+export function RestStrip() {
   const { rest, date, today, todayRows, day } = useApp()
   const { timer, owner } = rest
-  const fired = useRef(0)
   const [now, set] = useState(() => Date.now())
   const end = timer?.end || 0
   const seconds = Math.max(0, Math.ceil((end - now) / 1000))
@@ -77,11 +66,6 @@ export function RestStrip({ onTime }: { onTime?: () => void }) {
       document.removeEventListener("visibilitychange", tick)
     }
   }, [end])
-  useEffect(() => {
-    if (!timer || !owner || seconds || fired.current === end) return
-    fired.current = end
-    if (onTime && Date.now() - end < 2500 && document.visibilityState === "visible") onTime()
-  }, [seconds, end, timer, owner, onTime])
   if (!owner || !timer || today !== date || now - end > 600000) return null
   const training = byKind(todayRows, "workout")
   const next = nextUp(day, training)
