@@ -66,18 +66,30 @@ const syncDisplay = {
   signIn: { label: "请登录", icon: CloudAlert },
   unavailable: { label: "本机存储不可用", icon: CloudOff },
 }
+function DateTitle() {
+  const { date, open } = useApp()
+  return (
+    <button
+      className="date-title"
+      aria-label={"选择日期 " + fullDate(date)}
+      onClick={() => open({ kind: "calendar" })}
+    >
+      <strong>{shortDate(date)}</strong>
+      <ChevronDown size={19} />
+    </button>
+  )
+}
 function Nav() {
-  const { go, tab, open, sync, local } = useApp()
+  const { go, tab, open, sync, local, date, today } = useApp()
   const status = syncDisplay[sync]
   return (
     <header className="app-head">
       <div className="container head-inner">
         <button className="brand" aria-label="GymHack 首页" onClick={() => go("today")}>
-          <svg aria-hidden="true" width="37" height="33" viewBox="0 0 44 36">
-            <path d="M2 32 13 4h8L10 32zm11 0L24 4h8L21 32zm11 0L35 4h8L32 32z" />
-          </svg>
+          <img src="/summit.svg" alt="" width="37" height="31" />
           <span>GymHack</span>
         </button>
+        {tab === "today" && date === today && <DateTitle />}
         <nav aria-label="主导航">
           {tabs.map(({ id, label, icon: Icon }) => (
             <button
@@ -94,11 +106,12 @@ function Nav() {
         <div className="head-tools">
           <button
             aria-label="同步状态"
+            aria-describedby="sync-label"
             className={"sync-button " + sync}
             onClick={() => open({ kind: "sync" })}
           >
             <status.icon className={sync === "syncing" || sync === "opening" ? "spin" : ""} size={18} />
-            <span>{local && sync === "synced" ? "本地预览" : status.label}</span>
+            <span id="sync-label">{local && sync === "synced" ? "本地预览" : status.label}</span>
           </button>
           {(tab === "today" || tab === "food") && <DueBell />}
           <button
@@ -115,7 +128,7 @@ function Nav() {
 }
 
 export function DateStrip() {
-  const { date, setDate, entries, open, today } = useApp()
+  const { date, setDate, entries, today } = useApp()
   const monday = shift(date, -weekday(date))
   const dates = Array.from({ length: 7 }, (_, i) => shift(monday, i))
   const recorded = useMemo(
@@ -125,15 +138,8 @@ export function DateStrip() {
   const next = shift(date, 7)
   return (
     <div className="date-strip">
-      <div className="date-line">
-        <button
-          className="date-title"
-          aria-label={"选择日期 " + fullDate(date)}
-          onClick={() => open({ kind: "calendar" })}
-        >
-          <strong>{shortDate(date)}</strong>
-          <ChevronDown size={19} />
-        </button>
+      <div className={"date-line" + (date === today ? " desktop-only" : "")}>
+        <DateTitle />
         {today === date ? (
           <span className="date-label">今天 · {weekName(date)}</span>
         ) : (
@@ -141,26 +147,9 @@ export function DateStrip() {
             回到今天
           </button>
         )}
-        <div className="week-controls small-screen">
-          <button aria-label="前一周" className="icon-btn" onClick={() => setDate(shift(date, -7))}>
-            <ChevronLeft size={19} />
-          </button>
-          <button
-            aria-label="后一周"
-            className="icon-btn"
-            disabled={dates.includes(today)}
-            onClick={() => setDate(next > today ? today : next)}
-          >
-            <ChevronRight size={19} />
-          </button>
-        </div>
       </div>
       <div className="week-row">
-        <button
-          aria-label="上一周"
-          className="icon-btn desktop-only"
-          onClick={() => setDate(shift(date, -7))}
-        >
+        <button aria-label="上一周" className="icon-btn" onClick={() => setDate(shift(date, -7))}>
           <ChevronLeft size={19} />
         </button>
         {dates.map((d, i) => (
@@ -179,7 +168,7 @@ export function DateStrip() {
         ))}
         <button
           aria-label="下一周"
-          className="icon-btn desktop-only"
+          className="icon-btn"
           disabled={dates.includes(today)}
           onClick={() => setDate(next > today ? today : next)}
         >
@@ -536,6 +525,7 @@ export default function GymHack({ account }: { account: string }) {
   if (!date || sync === "opening")
     return (
       <div className="splash" role="status">
+        <img src="/summit.svg" alt="" width="70" height="56" />
         <span>GymHack</span>
         <LoaderCircle className="spin" size={22} />
       </div>

@@ -42,6 +42,7 @@ import {
   Submit,
   useApp,
   SectionTitle,
+  Sparkline,
 } from "./shared"
 
 import { Weekly } from "./Weekly"
@@ -112,8 +113,8 @@ function HealthGraph({ data, metric }: { data: Health[]; metric: Metric }) {
         >
           <defs>
             <linearGradient id="chart-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity=".18" />
-              <stop offset="100%" stopColor={color} stopOpacity="0" />
+              <stop offset="0%" stopColor={color} stopOpacity=".22" />
+              <stop offset="100%" stopColor={color} stopOpacity=".025" />
             </linearGradient>
           </defs>
           {[18, 57, 96, 135, 174].map((y) => (
@@ -134,7 +135,8 @@ function HealthGraph({ data, metric }: { data: Health[]; metric: Metric }) {
           )}
           {pos.length < 45 && pos.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="4" fill={color} />)}
           <path d={`M${index.x} 10V183`} stroke={color} strokeDasharray="4 5" opacity=".6" />
-          <circle cx={index.x} cy={index.y} r="7" fill="#fff" stroke={color} strokeWidth="4" />
+          <circle cx={index.x} cy={index.y} r="16" fill="var(--gold)" fillOpacity=".34" />
+          <circle cx={index.x} cy={index.y} r="7" fill="var(--gold)" stroke={color} strokeWidth="3" />
         </svg>
       </div>
       <div className="chart-labels">
@@ -150,11 +152,13 @@ export function HealthPage() {
   const rows = useMemo(() => byKind(entries, "health"), [entries])
   const weight = useMemo(() => newestWeight(rows, today), [rows, today])
   const needsReview = weight && followWeight(prefs, [weight], today).action === "review"
+  const chart = useRef<HTMLElement>(null)
   const [selected, setKey] = useState<Metric | null>(null)
   const key = selected ?? metricKeys.find((k) => rows.some((r) => r.metric === k)) ?? "vo2"
   const [period, setPeriod] = useState<"近30天" | "近90天" | "全部">("全部")
   const [showCount, setCount] = useState(5)
-  const all = useMemo(() => seriesFor(rows, key), [rows, key])
+  const series = useMemo(() => new Map(metricKeys.map((m) => [m, seriesFor(rows, m)])), [rows])
+  const all = series.get(key)!
   const start = shift(today, period === "近30天" ? -29 : -89)
   const visible = period === "全部" ? all : all.filter((h) => h.date >= start)
   const notes = healthNotes(rows, key, today)
@@ -189,9 +193,11 @@ export function HealthPage() {
         </button>
       )}
       <div className="health-grid">
-        <div className="metric-select">
+        <div className="metric-select" role="group" aria-label="切换健康指标">
+          <h2>健康指标</h2>
           {metricKeys.map((m) => {
-            const last = seriesFor(rows, m).at(-1),
+            const samples = series.get(m)!,
+              last = samples.at(-1),
               Icon = metricIcons[m]
             return (
               <button
@@ -200,6 +206,9 @@ export function HealthPage() {
                 onClick={() => {
                   setKey(m)
                   setCount(5)
+                  if (chart.current && chart.current.getBoundingClientRect().top < 0) {
+                    chart.current.scrollIntoView({ block: "start" })
+                  }
                 }}
               >
                 <span className="metric-icon" style={{ color: metrics[m].color }}>
@@ -211,13 +220,17 @@ export function HealthPage() {
                     {last ? recentLabel(last.date, today) : m === "vo2" ? "心肺适能" : metrics[m].short}
                   </small>
                 </div>
-                <span className="reading">{last ? pretty(last.value, 2) : "—"}</span>
+                <Sparkline className="metric-spark" data={samples.slice(-30)} />
+                <span className="reading">
+                  {last ? pretty(last.value, 2) : "—"}
+                  <small>{metrics[m].unit}</small>
+                </span>
               </button>
             )
           })}
         </div>
         <div className="stack">
-          <section className="surface health-chart">
+          <section className="surface health-chart" ref={chart}>
             <SectionTitle
               action={
                 <button className="text-btn" onClick={() => open({ kind: "healthManual", metric: key })}>

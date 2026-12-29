@@ -10,7 +10,6 @@ import {
   LoaderCircle,
   RefreshCw,
   Scan,
-  UserRound,
   X,
 } from "lucide-react"
 import { base, byKind, angles, type Photo } from "../lib/model"
@@ -190,15 +189,7 @@ export function Photos() {
         </div>
       ) : (
         <section className="album-empty surface">
-          <div className="empty-frames" aria-hidden="true">
-            <div>
-              <UserRound strokeWidth={1} />
-            </div>
-            <div>
-              <Scan strokeWidth={1.4} />
-              <UserRound strokeWidth={1} />
-            </div>
-          </div>
+          <div className="equipment camera" aria-hidden="true" />
           <h2>留下第一张训练照</h2>
           <p>在相近的光线和角度下拍摄。两张照片即可并排查看，或滑动对比细节。</p>
           <button className="btn dark large" onClick={photo}>

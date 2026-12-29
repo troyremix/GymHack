@@ -8,6 +8,7 @@ export default async function Page() {
   if (!account)
     return (
       <main className="gate">
+        <img src="/summit.svg" alt="" width="70" height="56" />
         <h1>GymHack</h1>
         <p>请使用站点所有者的账号打开私人日志。</p>
         <a className="btn primary" href="/signin-with-chatgpt?return_to=%2F" target="_top">

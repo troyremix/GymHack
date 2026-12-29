@@ -30,14 +30,14 @@
   min-height: 42px;
 }
 .missing-food .copy-meal {
-  color: #3f5b2c;
+  color: var(--pine);
 }
 .missing-food > small {
   line-height: 1.55;
 }
 .missing-food a,
 .food-sources {
-  color: #3f5b2c;
+  color: var(--pine);
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -64,8 +64,8 @@
 .recipe-list .chip {
   flex: none;
   max-width: 85%;
-  background: #eef7de;
-  color: #365017;
+  background: var(--mist);
+  color: var(--pine);
 }
 .idea-pick {
   display: flex;
@@ -106,8 +106,8 @@
 
 .rest-strip {
   display: flex;
-  background: #edf5df;
-  color: #29430f;
+  background: var(--mist);
+  color: var(--pine);
   align-items: center;
   justify-content: space-between;
   gap: 4px;
@@ -162,7 +162,7 @@
   justify-content: space-between;
   gap: 6px;
   margin: -10px 0 10px;
-  color: #50623a;
+  color: var(--pine);
 }
 .next-advice small {
   font-size: 0.85rem;
@@ -203,11 +203,11 @@
 }
 .set-stats b {
   display: block;
-  color: #4e6b20;
+  color: var(--pine);
 }
 .reserve-btn[aria-pressed="true"] {
-  color: #456927;
-  background: #edf5df;
+  color: var(--pine);
+  background: var(--mist);
   border-radius: 9px;
   padding: 5px 10px;
 }
@@ -354,7 +354,7 @@
   gap: 6px;
 }
 .week-lines b {
-  color: #55742b;
+  color: var(--pine);
 }
 .week-lines small {
   justify-content: flex-start;
@@ -382,12 +382,12 @@
 .week-groups i {
   display: block;
   border-radius: 6px;
-  background: #e9eee4;
+  background: var(--mist);
   flex: 1;
   height: 7px;
 }
 .week-groups i i {
-  background: #9bcf44;
+  background: var(--fern);
 }
 
 .energy-tip,
@@ -396,7 +396,7 @@
   align-items: center;
   gap: 2px;
   font-size: 0.82rem;
-  color: #486923;
+  color: var(--pine);
   font-weight: 600;
 }
 .energy-tip {

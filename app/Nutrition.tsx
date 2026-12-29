@@ -74,42 +74,61 @@ function useConsumed() {
   if (round(macros.protein) >= goals.protein) done.push("protein")
   return { meals, macros, taken, done, goals }
 }
-function KcalMeter({ value, max }: { value: number; max: number }) {
-  const ratio = Math.min(value / max, 1)
-  const perimeter = 2 * Math.PI * 60
+function DailySummary({ macros, goals }: { macros: ReturnType<typeof totals>; goals: Goals }) {
   return (
-    <div className="energy-meter" aria-label={`热量 ${pretty(value, 0)} / ${max} 千卡`}>
-      <svg viewBox="0 0 142 142" fill="none" aria-hidden="true">
-        <circle cx="71" cy="71" r="60" stroke="#e9ede5" strokeWidth="11" />
-        {ratio > 0 && (
-          <circle
-            cx="71"
-            cy="71"
-            r="60"
-            stroke={Math.round(value) > max ? "#ee884d" : "#b3ec36"}
-            strokeWidth="11"
-            strokeLinecap="round"
-            strokeDasharray={perimeter + " " + perimeter}
-            strokeDashoffset={perimeter * (1 - ratio)}
-            transform="rotate(-90 71 71)"
-          />
-        )}
-        {Array.from({ length: 60 }, (_, i) => (
-          <path
-            key={i}
-            d="M71 0.8V3.2"
-            transform={`rotate(${i * 6} 71 71)`}
-            stroke={i % 5 ? "#cdd2c9" : "#a8b29f"}
-            strokeWidth="1.2"
-          />
-        ))}
-      </svg>
-      <div>
-        <Flame size={20} fill="#10120e" strokeWidth={1.5} />
-        <b>{pretty(value, 0)}</b>
-        <span>/ {max} 千卡</span>
-      </div>
-    </div>
+    <>
+      {(["kcal", "protein"] as const).map((key) => {
+        const Icon = key === "kcal" ? Flame : Beef
+        const ratio = Math.min(macros[key] / goals[key], 1)
+        return (
+          <span key={key} className={"summary-meter " + key}>
+            <span className="summary-ring" aria-hidden="true">
+              <svg viewBox="0 0 44 44" fill="none">
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="19.5"
+                  stroke="currentColor"
+                  strokeOpacity=".14"
+                  strokeWidth="4.5"
+                />
+                {ratio > 0 && (
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r="19.5"
+                    stroke="currentColor"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 19.5}
+                    strokeDashoffset={2 * Math.PI * 19.5 * (1 - ratio)}
+                    transform="rotate(-90 22 22)"
+                  />
+                )}
+              </svg>
+              <Icon size={18} />
+            </span>
+            <span>
+              <small>{key === "kcal" ? "热量 · 千卡" : "蛋白质 · g"}</small>
+              <span className="summary-value">
+                <strong>{key === "kcal" ? pretty(macros.kcal, 0) : pretty(macros.protein)}</strong>
+                <span>/ {goals[key]}</span>
+              </span>
+            </span>
+          </span>
+        )
+      })}
+      <span className="summary-fiber">
+        <Leaf size={15} aria-hidden="true" />
+        膳食纤维
+        <span className="bar">
+          <span style={{ width: Math.min(macros.fiber / goals.fiber, 1) * 100 + "%" }} />
+        </span>
+        <span>
+          <b>{pretty(macros.fiber)}</b> / {goals.fiber} g
+        </span>
+      </span>
+    </>
   )
 }
 const macroIcons = { protein: Beef, carbs: Wheat, fat: Droplet, fiber: Leaf }
@@ -194,7 +213,7 @@ export function NutritionCard({ detail = false }: { detail?: boolean }) {
           ? directions[prefs.profile.goal].name + " · 自动计算"
           : "手动目标"
   return (
-    <section className="surface nutrition-card">
+    <section className={detail ? "surface nutrition-card" : "surface nutrition-card summary-card"}>
       <SectionTitle
         action={
           detail ? (
@@ -222,36 +241,33 @@ export function NutritionCard({ detail = false }: { detail?: boolean }) {
         }
         aria-label={canSuggest ? "还能吃什么" : detail ? "修改营养目标" : "查看饮食记录"}
       >
-        <KcalMeter value={macros.kcal} max={goals.kcal} />
         {detail ? (
-          <div className="energy-left">
-            <span>{label}</span>
-            <p>{remainingText}</p>
-            <div>
-              <strong>{Math.abs(remaining)}</strong> 千卡
-            </div>
-            {canSuggest && (
-              <small className="energy-tip">
-                还能吃什么 <ChevronRight size={13} />
-              </small>
-            )}
-          </div>
-        ) : (
-          <div className="macro-bars">
-            {(["protein", "fiber"] as const).map((k, i) => (
-              <div key={k}>
-                <div className="macro-name">
-                  {i === 0 ? <Beef size={17} /> : <Leaf size={17} />}
-                  {goalNames[k]}
-                </div>
-                <div className="macro-value">
-                  <strong>{pretty(macros[k])}</strong>
-                  <span>/ {goals[k]} g</span>
-                </div>
-                <ProgressLine amount={macros[k]} max={goals[k]} tone={i === 0 ? "lime" : "orange"} />
+          <>
+            <div className="energy-left">
+              <span>{label}</span>
+              <div className="energy-total">
+                <b>{pretty(macros.kcal, 0)}</b> / {goals.kcal} 千卡
               </div>
-            ))}
-          </div>
+              <ProgressLine amount={macros.kcal} max={goals.kcal} tone={remaining < 0 ? "orange" : "kcal"} />
+              <p>
+                {remainingText}
+                {remaining !== 0 && (
+                  <>
+                    {" "}
+                    <strong>{Math.abs(remaining)}</strong> 千卡
+                  </>
+                )}
+              </p>
+              {canSuggest && (
+                <small className="energy-tip">
+                  还能吃什么 <ChevronRight size={13} />
+                </small>
+              )}
+            </div>
+            <span className="equipment bowl" aria-hidden="true" />
+          </>
+        ) : (
+          <DailySummary macros={macros} goals={goals} />
         )}
       </button>
       {detail && (

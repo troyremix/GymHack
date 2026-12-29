@@ -83,7 +83,7 @@
   flex-direction: column;
   background: var(--soft);
   padding: 15px 16px;
-  color: #4c5549;
+  color: var(--pine);
   font-size: 0.91rem;
   line-height: 1.7;
   border-radius: 15px;
@@ -159,7 +159,7 @@
   color: var(--muted);
 }
 .info-line {
-  background: #f2f7e8;
+  background: var(--mist);
   border-radius: 12px;
   justify-content: flex-start;
   gap: 7px;
@@ -273,7 +273,7 @@
 }
 .segmented button[aria-pressed="true"] {
   background: #fff;
-  color: #141711;
+  color: var(--ink);
   font-weight: 700;
   box-shadow: 0 1px 4px #1c28161a;
 }
@@ -290,7 +290,7 @@
   font-size: 0.875rem;
   font-weight: 500;
   gap: 3px;
-  color: #33382e;
+  color: var(--pine);
   overflow-wrap: anywhere;
 }
 .calendar-top {
@@ -318,7 +318,7 @@
   position: relative;
 }
 .calendar button.other {
-  color: #8a9285;
+  color: #79847c;
 }
 .calendar button:disabled {
   opacity: 0.35;
@@ -339,11 +339,11 @@
 }
 .mic-disc {
   border-radius: 50%;
-  background: var(--lime);
+  background: var(--gold);
   width: 80px;
   height: 80px;
   margin: 19px auto 13px;
-  box-shadow: 0 0 0 12px #eff8dc;
+  box-shadow: 0 0 0 12px var(--mist);
   flex: none;
 }
 .mic-disc.listening {
@@ -353,13 +353,13 @@
   0%,
   100% {
     box-shadow:
-      0 0 0 9px #c6ed7330,
-      0 0 0 18px #e1eeca22;
+      0 0 0 9px #e9ac4230,
+      0 0 0 18px #ffce5422;
   }
   50% {
     box-shadow:
-      0 0 0 15px #c6ed7340,
-      0 0 0 28px #e1eeca45;
+      0 0 0 15px #e9ac4240,
+      0 0 0 28px #ffce5445;
   }
 }
 .speech-result {
@@ -525,10 +525,10 @@
   gap: 7px;
   min-height: 125px;
   padding: 20px;
-  border: 1.5px dashed #a6b595;
+  border: 1.5px dashed #9aafa4;
   border-radius: 16px;
   text-align: center;
-  background: #f8faf4;
+  background: var(--canvas);
 }
 .file-target span,
 .metric-preview small {
@@ -552,7 +552,7 @@
 }
 progress {
   width: 100%;
-  accent-color: #8ab62b;
+  accent-color: var(--fern);
 }
 @media (max-width: 640px) {
   .panel[open],

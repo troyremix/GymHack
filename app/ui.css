@@ -13,30 +13,23 @@
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  background: radial-gradient(ellipse at 100% 110%, #344125, transparent 58%), #181b16;
-  color: white;
+  background: linear-gradient(132deg, #fff5db, #f3ecdb);
+  border: 1px solid #eadfc6;
+  color: var(--ink);
   position: relative;
   isolation: isolate;
   overflow: hidden;
 }
-.plan-invite:after {
-  position: absolute;
-  content: "";
-  inset: -15% -12% -20% 68%;
-  z-index: -1;
-  transform: skewX(-21deg);
-  background: repeating-linear-gradient(90deg, #bffb3a0e, #bffb3a0e 43px, transparent 43px, transparent 68px);
-}
-.invite-visual {
-  margin-bottom: 26px;
-  color: var(--lime);
+.plan-invite .dumbbell {
+  width: clamp(104px, 28vw, 159px);
+  margin: -15px 0 6px -4px;
 }
 .plan-invite h2 {
   font-size: 1.85rem;
   letter-spacing: -0.04em;
 }
 .plan-invite p {
-  color: #d6dad1;
+  color: var(--muted);
   max-width: 350px;
   margin: 12px 0 26px;
 }
@@ -85,7 +78,7 @@
   gap: 11px;
   border: 1px solid var(--edge);
   border-radius: 17px;
-  background: white;
+  background: var(--paper);
 }
 .day-options > button[aria-pressed="true"],
 .metric-select > button[aria-pressed="true"] {
@@ -108,39 +101,85 @@
 }
 .day-options > button[aria-pressed="true"] small,
 .metric-select > button[aria-pressed="true"] small {
-  color: #c8cec2;
+  color: #ceddd5;
 }
 .day-options svg {
-  color: #548307;
+  color: var(--pine);
 }
 .day-options > button[aria-pressed="true"] svg {
-  color: var(--lime);
+  color: var(--gold);
 }
-.plan-body .section-title,
 .health-chart .section-title {
-  margin-bottom: 16px;
+  margin-bottom: 10px;
+}
+.plan-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px var(--pad);
+  margin: calc(0px - var(--pad)) calc(0px - var(--pad)) 14px;
+  border-radius: var(--r) var(--r) 0 0;
+  background: linear-gradient(115deg, #fff5d8, #efead7);
+  isolation: isolate;
+  gap: 10px;
+}
+.plan-banner > div {
+  flex: 1;
+  min-width: 0;
+  padding-block: 10px;
+}
+.plan-banner > div > span {
+  display: block;
+  color: var(--pine);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.plan-banner h2 {
+  font-size: clamp(1.35rem, 5.9vw, 2.04rem);
+  margin-block: 4px;
+}
+.plan-banner .equipment {
+  width: 34%;
+  max-width: 160px;
+}
+.plan-body .section-title {
+  margin-bottom: 2px;
+}
+.plan-body .section-title h3 {
+  font-size: 1.1rem;
 }
 .plan-body .section-title > .btn {
   flex: none;
 }
 .report-row {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   font-size: 0.9rem;
-  color: var(--muted);
-  margin: 15px 0 10px;
+  color: var(--pine);
+  font-weight: 540;
 }
 .report-row strong {
-  color: var(--ink);
+  font-size: 1.5em;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+  font-weight: 765;
 }
 .exercises {
-  padding-block: 12px;
+  padding-bottom: 10px;
 }
 .exercise + .exercise {
   border-top: 1px solid var(--line);
 }
 .exercise-main {
   gap: 20px;
+}
+.exercise-main .btn.primary {
+  color: var(--pine);
+  background: var(--mist);
+}
+.exercise-main .btn.primary:hover {
+  background: #dbe9da;
 }
 .exercise-main .btn {
   padding-inline: 16px;
@@ -173,7 +212,7 @@
   margin-left: 2px;
 }
 .done-icon {
-  color: #4d8312;
+  color: var(--pine);
 }
 .exercise-cue {
   display: grid;
@@ -266,47 +305,13 @@
   justify-content: center;
   padding-block: 58px;
 }
-.empty-frames {
-  position: relative;
-  width: 200px;
-  height: 150px;
+.album-empty.surface {
   isolation: isolate;
-  margin-bottom: 14px;
+  background: radial-gradient(ellipse at 55% 5%, #ffedca 0, #faf4e5 36%, var(--paper) 77%);
 }
-.empty-frames > div {
-  background: #e3e8de;
-  position: absolute;
-  top: 4px;
-  left: 10px;
-  width: 102px;
-  height: 124px;
-  transform: rotate(-12deg);
-  border-radius: 15px;
-  overflow: hidden;
-  border: 4px solid #fff;
-  box-shadow: 0 6px 18px #1a281322;
-}
-.empty-frames > div:last-child {
-  left: 86px;
-  top: 1px;
-  background: #232720;
-  transform: rotate(10deg);
-  color: var(--lime);
-}
-.empty-frames > div svg:last-child {
-  position: absolute;
-  width: 104px;
-  height: 110px;
-  bottom: -15px;
-  left: -1px;
-  opacity: 0.35;
-}
-.empty-frames > div:last-child svg:first-child {
-  width: 29px;
-  height: 29px;
-  position: absolute;
-  left: 10px;
-  top: 10px;
+.album-empty .camera {
+  width: clamp(152px, 39vw, 210px);
+  margin: -10px 0 8px;
 }
 .album-empty h2 {
   font-size: 1.45rem;
@@ -465,7 +470,7 @@
   overflow: hidden;
 }
 .photo-choice:focus-within {
-  border-color: #8eae45;
+  border-color: var(--fern);
 }
 .photo-choice span {
   display: grid;
@@ -550,7 +555,7 @@
   touch-action: pan-y;
 }
 .slider-compare:focus-within {
-  outline: 3px solid #70aa08;
+  outline: 3px solid var(--fern);
 }
 .caption-pair {
   overflow-wrap: anywhere;
@@ -561,16 +566,47 @@
 .metric-icon {
   width: 38px;
   height: 38px;
-  background: #f3f6f0;
+  background: var(--soft);
   border-radius: 13px;
+}
+.metric-select h2 {
+  margin-bottom: 10px;
 }
 .metric-select > button {
   min-height: 76px;
   padding: 14px;
 }
+.metric-spark {
+  color: var(--fern);
+  width: 52px;
+  height: 24px;
+}
+.metric-select > button[aria-pressed="true"] .metric-spark {
+  color: var(--gold);
+}
+.reading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.23;
+  min-width: 68px;
+}
+.reading small {
+  font-weight: 480;
+  margin-top: 3px;
+  white-space: nowrap;
+}
+.health-chart.surface {
+  background: radial-gradient(ellipse at 95% 0%, #faeed360 0%, transparent 56%), var(--paper);
+  scroll-margin-top: calc(10px + env(safe-area-inset-top, 0px));
+}
+.health-chart .segmented button[aria-pressed="true"] {
+  background: var(--pine);
+  color: white;
+}
 .metric-select > button[aria-pressed="true"] .metric-icon {
   background: #ffffff18;
-  color: var(--lime) !important;
+  color: var(--gold) !important;
 }
 .reading {
   font-size: 1.13rem;
@@ -619,7 +655,7 @@
   padding: 55px 15px 60px;
 }
 .graph-placeholder > svg {
-  color: #699b20;
+  color: var(--fern);
 }
 .graph-placeholder > span {
   font-size: 0.93rem;
@@ -637,7 +673,7 @@
   color: var(--ink);
 }
 .chart-wrap {
-  margin: 2px 0 18px;
+  margin: 2px 0 14px;
 }
 .chart {
   touch-action: pan-y;
@@ -671,6 +707,9 @@
   }
   .container {
     width: calc(100% - 48px);
+  }
+  .metric-spark {
+    display: none;
   }
   .nav-item {
     padding: 0 13px;
@@ -706,17 +745,11 @@
   .date-title strong {
     font-size: 1.74rem;
   }
-  .training-hero {
-    aspect-ratio: auto;
-    min-height: 260px;
-    background-position: 52% center;
-  }
   .hero-content {
-    padding: 28px;
-    width: 84%;
+    padding: 24px 0 24px 26px;
   }
   .hero-actions {
-    margin-top: 27px;
+    margin-top: 22px;
   }
   .hero-actions .btn {
     min-height: 47px;
@@ -729,9 +762,6 @@
   .quick-icon {
     width: 40px;
     height: 40px;
-  }
-  .nutrition-visual {
-    gap: 16px;
   }
   .check-main {
     gap: 5px;
@@ -756,16 +786,18 @@
   .today-grid {
     grid-template-columns: minmax(0, 1.28fr) minmax(318px, 1fr);
   }
+  .training-hero {
+    min-height: 220px;
+  }
   .hero-content {
-    padding: 24px 0 24px 22px;
-    width: 87%;
+    padding: 20px 0 20px 22px;
   }
   .hero-content h1 {
     font-size: 1.95rem;
   }
-  .hero-content p {
+  .hero-content p,
+  .hero-report {
     font-size: 0.86rem;
-    text-shadow: 0 1px 4px #000;
   }
   .hero-actions .glass {
     width: 46px;
@@ -773,13 +805,6 @@
   }
   .hero-actions .glass span {
     display: none;
-  }
-  .training-hero {
-    background-position: 51% 50%;
-    min-height: 248px;
-  }
-  .training-hero:before {
-    background: linear-gradient(90deg, #0b0e0cf0 5%, #090b099c 40%, transparent 86%);
   }
   .quick-actions button {
     padding: 17px 14px;
@@ -815,16 +840,6 @@
     height: 60px;
     border-radius: 16px;
   }
-  .nutrition-visual {
-    padding: 20px 0;
-    gap: 18px;
-  }
-  .energy-meter b {
-    font-size: 1.68rem;
-  }
-  .energy-meter span {
-    font-size: 0.76rem;
-  }
   .check-row {
     gap: 10px;
   }
@@ -858,9 +873,6 @@
   .reading {
     font-size: 1rem;
   }
-  .macro-bars {
-    gap: 13px;
-  }
   .macro-value {
     margin: 4px 0 7px;
   }
@@ -868,15 +880,12 @@
 @media (max-width: 760px) {
   :root {
     --bottom: env(safe-area-inset-bottom, 0px);
-    --r: 20px;
-    --pad: 20px;
-    --gap: 15px;
+    --r: 19px;
+    --pad: 18px;
+    --gap: 13px;
   }
   .container {
     width: min(560px, calc(100% - 32px));
-  }
-  .small-screen {
-    display: flex;
   }
   .desktop-only {
     display: none;
@@ -886,25 +895,48 @@
     border-bottom: 0;
   }
   .head-inner {
-    height: 64px;
+    height: 56px;
+  }
+  .head-inner > .date-title {
+    display: flex;
+    padding-inline: 4px;
+    gap: 3px;
+    min-height: 44px;
+  }
+  .head-inner > .date-title strong {
+    font-size: min(0.95rem, 4.15vw);
+    white-space: nowrap;
+    letter-spacing: -0.025em;
+  }
+  .head-inner > .date-title svg {
+    margin-top: 0;
+    width: 14px;
+  }
+  .head-inner > .date-title ~ .head-tools {
+    gap: 2px;
+  }
+  .head-inner > .date-title ~ .head-tools .sync-button {
+    width: 38px;
+  }
+  .head-inner > .date-title ~ .head-tools .sync-button span {
+    display: none;
   }
   .brand {
-    gap: 6px;
-    font-size: 1.73rem;
+    gap: 5px;
+    font-size: min(1.61rem, 6.65vw);
   }
-  .brand svg {
-    height: 33px;
-    width: 33px;
-    border-radius: 10px;
+  .brand img {
+    height: 29px;
+    width: 34px;
   }
   .head-tools {
-    gap: 12px;
+    gap: 9px;
   }
   .settings-btn {
-    width: 38px;
-    height: 38px;
-    background: white;
-    border: 1px solid var(--edge);
+    width: 42px;
+    height: 42px;
+    margin-right: -6px;
+    background: transparent;
   }
   .sync-button {
     width: auto;
@@ -922,7 +954,7 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
     padding: 7px max(6px, calc((100% - 552px) / 2)) calc(6px + var(--bottom));
     gap: 0;
-    background: #fffffff5;
+    background: #fffef8f5;
     backdrop-filter: blur(20px);
     border-top: 1px solid #e0e4dc;
     box-shadow: 0 -4px 24px #141c1104;
@@ -933,7 +965,7 @@
     gap: 4px;
     flex-direction: column;
     font-size: 0.76rem;
-    color: #767b72;
+    color: #60716a;
     border-radius: 0;
     line-height: 1.3;
     position: relative;
@@ -957,7 +989,7 @@
     width: 48px;
     height: 29px;
     top: 2px;
-    background: var(--lime);
+    background: var(--gold);
     border-radius: 17px;
   }
   .nav-item > span {
@@ -973,8 +1005,8 @@
     padding-inline: 13px 8px;
   }
   .page-heading {
-    min-height: 100px;
-    padding: 12px 0 20px;
+    min-height: 85px;
+    padding: 9px 0 16px;
   }
   h1 {
     font-size: 1.66rem;
@@ -984,7 +1016,7 @@
   }
   .page-heading .btn {
     font-size: 0.87rem;
-    min-height: 41px;
+    min-height: 44px;
     padding: 9px 15px;
     gap: 5px;
   }
@@ -998,7 +1030,7 @@
     min-height: 24px;
   }
   .date-strip {
-    padding: 4px 0 16px;
+    padding: 0 0 12px;
     min-height: 0;
     display: block;
   }
@@ -1011,7 +1043,7 @@
     min-height: 38px;
   }
   .date-title strong {
-    font-size: 1.48rem;
+    font-size: 1.21rem;
   }
   .date-title svg {
     width: 16px;
@@ -1021,23 +1053,23 @@
     font-size: 0.83rem;
     min-height: 32px;
   }
-  .week-controls {
-    margin-left: auto;
-    gap: 3px;
-  }
-  .week-controls .icon-btn {
-    width: 34px;
-    height: 36px;
+  .date-line:not(.desktop-only) {
+    justify-content: space-between;
+    margin-bottom: 5px;
   }
   .week-row {
     justify-content: space-between;
-    gap: 6px;
-    margin-top: 9px;
+    gap: 2px;
+    margin: 2px -10px 0;
+  }
+  .week-row .icon-btn {
+    width: 31px;
+    height: 48px;
   }
   .week-day {
     flex: 1;
-    height: 57px;
-    gap: 3px;
+    height: max(50px, 2.95rem);
+    gap: 1px;
     max-width: 58px;
     border-radius: 16px;
   }
@@ -1048,7 +1080,7 @@
     font-size: 1.09rem;
   }
   .week-day i {
-    bottom: 5px;
+    bottom: 3px;
   }
   .today-grid,
   .two-col,
@@ -1063,75 +1095,92 @@
     display: contents;
   }
   .training-hero {
+    min-height: clamp(180px, 47vw, 260px);
     aspect-ratio: auto;
-    min-width: 0;
-    min-height: clamp(202px, 51vw, 274px);
-    background-position: 48% 50%;
   }
   .hero-content {
-    padding: 20px 0 20px 22px;
-    width: 74%;
+    padding: 16px 0 16px 18px;
   }
   .hero-top {
     font-size: 0.8rem;
-    gap: 6px;
-    letter-spacing: 0.02em;
+    gap: 5px;
+    letter-spacing: 0.01em;
   }
   .hero-top svg {
-    width: 17px;
+    width: 16px;
   }
   .hero-content h1 {
-    font-size: clamp(1.62rem, 6.8vw, 2.1rem);
-    margin: 11px 0 6px;
-    letter-spacing: -0.055em;
+    font-size: clamp(1.65rem, 7.5vw, 2.12rem);
+    margin: 6px 0;
   }
-  .hero-content p {
-    font-size: 0.8125rem;
-    color: #e3e5e2;
+  .hero-content p,
+  .hero-report {
+    font-size: 0.82rem;
+  }
+  .set-track {
+    max-width: 108px;
+    height: 6px;
   }
   .hero-actions {
-    margin-top: 20px;
-    gap: 10px;
+    margin-top: 16px;
+    gap: 9px;
   }
   .hero-actions .btn {
-    min-height: 44px;
+    min-height: 45px;
     font-size: 0.96rem;
   }
   .hero-actions .voice-btn {
     padding-inline: 20px;
-    gap: 7px;
   }
   .voice-btn svg {
     width: 20px;
   }
   .hero-actions .glass {
-    width: 44px;
+    width: 45px;
+  }
+  .next-line {
+    gap: 6px;
+    padding: 0;
+  }
+  .next-set {
+    gap: 9px;
+    min-height: 52px;
+  }
+  .next-load {
+    font-size: 0.8rem;
+    max-width: 32%;
+  }
+  .next-tag {
+    padding: 5px 7px;
+  }
+  .next-move small {
+    font-size: 0.77rem;
   }
   .quick-actions {
-    border-radius: 17px;
+    background: none;
+    border: none;
+    border-radius: 0;
   }
   .quick-actions button {
-    padding: 14px 16px;
-    gap: 11px;
-    border-radius: 17px;
-  }
-  .quick-actions button > svg {
-    display: block;
-    width: 16px;
+    gap: 9px;
+    border-radius: 12px;
+    padding: 0;
+    justify-content: center;
+    min-height: 44px;
   }
   .quick-actions button div {
-    gap: 2px;
-  }
-  .quick-actions button strong {
-    font-size: 0.94rem;
+    flex: none;
   }
   .quick-actions button div span {
-    font-size: 0.78rem;
+    display: none;
+  }
+  .quick-actions button strong {
+    font-size: 0.92rem;
   }
   .quick-icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 11px;
+    width: auto;
+    height: auto;
+    background: none;
   }
   .quick-icon svg {
     width: 20px;
@@ -1145,8 +1194,21 @@
   .log-card {
     min-height: 0;
   }
-  .log-card:has(.empty-log):not(:has(.recent-line)) {
-    order: 5;
+  .today-grid .log-card {
+    order: 2;
+  }
+  .today-grid .supplement-card {
+    order: 3;
+  }
+  .summary-card {
+    padding-top: 12px;
+  }
+  .summary-card .nutrition-visual {
+    padding-block: 12px 14px;
+  }
+  .summary-card .nutrition-foot,
+  .summary-card .adjust-goals {
+    min-height: 43px;
   }
   .empty-log {
     gap: 13px;
@@ -1162,26 +1224,9 @@
   .recent-line {
     margin-top: 12px;
   }
-  .nutrition-visual {
-    padding: 17px 0;
-    grid-template-columns: minmax(128px, 1fr) 1fr;
-    gap: clamp(20px, 6vw, 40px);
-  }
-  .energy-meter {
-    max-width: 154px;
-  }
-  .energy-meter b {
-    font-size: 1.87rem;
-  }
-  .energy-meter span {
-    font-size: 0.77rem;
-  }
   .macro-name {
     font-size: 0.86rem;
     gap: 6px;
-  }
-  .macro-bars {
-    gap: 16px;
   }
   .macro-value strong {
     font-size: 1.2rem;
@@ -1228,17 +1273,13 @@
     font-size: 0.94rem;
     margin-bottom: 21px;
   }
-  .invite-visual {
-    margin-bottom: 20px;
-  }
   .plan-invite h2 {
     font-size: 1.55rem;
   }
   .example-plan {
     padding: var(--pad);
   }
-  .day-options,
-  .metric-select {
+  .day-options {
     display: flex;
     flex-direction: row;
     overflow-x: auto;
@@ -1246,58 +1287,84 @@
     margin-inline: -16px;
     padding-inline: 16px;
   }
-  .day-options::-webkit-scrollbar,
-  .metric-select::-webkit-scrollbar {
+  .day-options::-webkit-scrollbar {
     display: none;
   }
-  .day-options > button,
-  .metric-select > button {
+  .day-options > button {
     flex: none;
     width: max-content;
-    min-width: 115px;
     max-width: 82%;
-    padding: 12px 15px;
-    min-height: 66px;
     gap: 6px;
-    border-radius: 15px;
+    min-height: 46px;
+    border-radius: 14px;
+    padding: 8px 15px;
+  }
+  .day-options > button small {
+    display: none;
+  }
+  .day-options:has(> button:only-child) {
+    display: none;
   }
   .day-options strong,
   .metric-select strong {
-    font-size: 0.91rem;
+    font-size: 0.92rem;
+  }
+  .health-grid > .stack {
+    display: contents;
+  }
+  .health-chart {
+    order: -1;
+  }
+  .health-chart .soft-note {
+    font-size: 0.86rem;
+    line-height: 1.55;
+    padding: 12px 14px;
+    gap: 3px;
+  }
+  .metric-select {
+    gap: 0;
+  }
+  .metric-select > h2 {
+    margin: 8px 0 12px;
   }
   .metric-select > button {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 7px;
-    position: relative;
-    min-width: 125px;
+    min-height: 68px;
+    padding: 10px 13px;
+    background: transparent;
+    border: 0;
+    border-radius: 14px;
+  }
+  .metric-select > button:not([aria-pressed="true"]) + button:not([aria-pressed="true"]) {
+    box-shadow: 0 -1px var(--line);
+    border-radius: 0;
   }
   .metric-select > button small {
-    display: none;
+    font-size: 0.79rem;
   }
-  .metric-icon {
-    position: absolute;
-    right: 11px;
-    bottom: 11px;
-    background: none;
-    width: 24px;
-    height: 24px;
+  .metric-select > button .metric-spark {
+    display: block;
+    width: 59px;
+  }
+  .metric-select > button .metric-icon {
+    height: 32px;
+    width: 32px;
+    border-radius: 11px;
   }
   .metric-icon svg {
-    width: 20px;
-  }
-  .metric-select > button[aria-pressed="true"] .metric-icon {
-    background: none;
+    width: 19px;
   }
   .reading {
-    font-size: 1.13rem;
+    font-size: 1.15rem;
+  }
+  .reading small {
+    font-size: 0.74rem;
   }
   .report-row {
     font-size: 0.85rem;
   }
   .plan-body .section-title .btn,
   .exercise-main .btn {
-    min-height: 40px;
+    min-height: 43px;
     font-size: 0.85rem;
     gap: 4px;
     padding: 8px 13px;
@@ -1365,7 +1432,7 @@
     font-size: 0.78rem;
   }
   .reading-line b {
-    font-size: 2.1rem;
+    font-size: 2.5rem;
   }
   .selected-reading {
     font-size: 0.86rem;
@@ -1378,6 +1445,7 @@
     font-size: 0.88rem;
   }
   .health-chart .segmented {
+    margin: 14px 0 2px;
     width: 100%;
   }
 }
@@ -1389,18 +1457,8 @@
   .quick-actions button > svg {
     display: none;
   }
-  .quick-actions button {
-    padding: 14px;
-    gap: 9px;
-  }
-  .quick-actions button div span {
-    font-size: 0.76rem;
-  }
-  .hero-content {
-    padding-left: 20px;
-  }
-  .hero-content p {
-    font-size: 0.79rem;
+  .summary-meter {
+    gap: 7px;
   }
   .check-row {
     gap: 10px;
@@ -1415,54 +1473,102 @@
     width: calc(100% - 24px);
   }
   .hero-content {
-    padding-left: 16px;
-    width: 79%;
-  }
-  .hero-actions .voice-btn {
-    padding-inline: 17px;
+    padding-left: 14px;
+    width: 67%;
   }
   .training-hero {
-    min-height: 187px;
+    min-height: 172px;
+  }
+  .hero-actions .voice-btn {
+    padding-inline: 14px;
+    gap: 5px;
+  }
+  .hero-actions .glass {
+    width: 44px;
   }
   .hero-content h1 {
-    font-size: 1.46rem;
+    font-size: 1.48rem;
   }
   .hero-content p {
-    font-size: 0.755rem;
+    font-size: 0.78rem;
+  }
+  .summary-card .nutrition-visual {
+    gap: 14px 8px;
+  }
+  .summary-value,
+  .summary-meter small {
+    font-size: 0.74rem;
+  }
+  .summary-value strong {
+    font-size: 1.09rem;
+  }
+  .summary-ring {
+    width: 32px;
+  }
+  .summary-ring svg:last-child {
+    width: 15px;
   }
   .week-row {
-    gap: 4px;
+    gap: 1px;
+    margin-inline: -8px;
+  }
+  .week-row .icon-btn {
+    width: 26px;
+  }
+  .head-inner > .date-title {
+    padding-inline: 1px;
+    gap: 1px;
+  }
+  .head-inner > .date-title strong {
+    font-size: min(0.85rem, 4.2vw);
+  }
+  .head-inner > .date-title ~ .head-tools {
+    gap: 0;
+  }
+  .head-inner > .date-title ~ .head-tools .sync-button,
+  .head-inner > .date-title ~ .head-tools .icon-btn {
+    width: 34px;
+  }
+  .brand {
+    font-size: min(1.32rem, 6.5vw);
+    gap: 3px;
+  }
+  .brand img {
+    width: 26px;
   }
   .week-day {
-    height: 52px;
+    height: max(50px, 2.95rem);
     border-radius: 14px;
   }
   .week-day span {
     font-size: 0.75rem;
   }
   .date-title strong {
-    font-size: 1.36rem;
+    font-size: 1.17rem;
   }
-  .quick-actions button {
-    padding: 12px 10px;
-    gap: 8px;
+  .next-set {
+    gap: 6px;
   }
-  .quick-icon {
-    width: 32px;
-    height: 34px;
+  .next-add,
+  .next-camera {
+    width: 40px;
+    height: 40px;
   }
-  .quick-actions button div span {
+  .next-tag {
     font-size: 0.75rem;
+    padding: 5px;
   }
-  .quick-actions button strong {
-    font-size: 0.88rem;
+  .next-move small {
+    font-size: 0.73rem;
   }
-  .nutrition-visual {
-    gap: 15px;
-    grid-template-columns: 1fr 1fr;
+  .next-load {
+    font-size: 0.77rem;
   }
-  .energy-meter b {
-    font-size: 1.54rem;
+  .next-load b {
+    font-size: 1.08rem;
+  }
+  .next-move strong {
+    font-size: 0.93rem;
   }
   .check-main {
     gap: 2px;
@@ -1483,8 +1589,10 @@
     width: 32px;
     height: 32px;
   }
-  .day-options,
-  .metric-select {
+  .metric-select > button .metric-spark {
+    width: 44px;
+  }
+  .day-options {
     margin-inline: -12px;
     padding-inline: 12px;
   }

@@ -10,6 +10,7 @@ import {
   sessionFor,
   sessionDay,
   progression,
+  plannedSet,
   records,
   volume,
   restSeconds,
@@ -128,4 +129,29 @@ test("progression respects comparable sets, history dates, exercise variants and
   assert.equal(current.estimate, 76)
   assert.ok(current.reasons.includes("同重量次数新高"))
   assert.equal(volume([{ ...w(8), sets: 2 }, w(null), { ...w(10), unit: "秒" }]), 960)
+})
+
+test("plan and dashboard prefill the same work set without future or warm-up loads", () => {
+  const ex = exerciseLine("卧推 3×6-8")!
+  const past = [8, 8, 7].map((reps, i) => ({ ...w(reps, 60, i + 1), date: prior }))
+  const rows = [
+    ...past,
+    { ...w(12, 30, 4), warmup: true },
+    { ...w(7, 95, 5), date: "2026-12-30" },
+    { ...w(10, 25, 6), name: "哑铃卧推" },
+  ]
+  assert.deepEqual(plannedSet(ex, 2, date, rows), {
+    name: ex.name,
+    kg: 60,
+    reps: 8,
+    sets: 1,
+    unit: "次",
+    planItem: ex.id,
+  })
+  assert.equal(plannedSet({ ...ex, load: 55 }, 0, date, rows).kg, 55)
+  assert.equal(plannedSet({ ...ex, name: "杠铃划船" }, 0, date, rows).kg, null)
+  assert.equal(plannedSet({ ...ex, name: "俯卧撑" }, 0, date, rows).kg, 0)
+  const timer = plannedSet({ ...ex, name: "平板支撑", reps: "45秒" }, 0, date, rows)
+  assert.equal(timer.unit, "秒")
+  assert.equal(timer.reps, 45)
 })

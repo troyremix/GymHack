@@ -18,6 +18,7 @@ const mime = {
   ".jpg": "image/jpeg",
   ".webp": "image/webp",
   ".png": "image/png",
+  ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json",
   ".shortcut": "application/octet-stream",
 }
@@ -1140,4 +1141,146 @@ test("personal records open in one tap, reconcile prior weights, filter and rest
   await expect(rows.first()).toBeInViewport()
   await header.click()
   await expect(page).toHaveURL(/#today$/)
+})
+
+test("alpine dashboard keeps plan progress, real records and daily targets in reach", async ({
+  page,
+  journal: worker,
+}, info) => {
+  const header = button(page, "个人纪录")
+  await expect(header.locator(".best-feature")).toHaveCount(0)
+  const db = await worker.getD1Database("DB")
+  const owner = createHash("sha256").update("gymhack:synthetic-owner").digest("hex")
+  const today = await page.evaluate(() => new Date().toLocaleDateString("sv-SE"))
+  const date = (ago) => new Date(Date.parse(today) - ago * 86400000).toISOString().slice(0, 10)
+  const fixture = (data) => {
+    const row = { created: Date.now(), id: randomUUID(), date: today, ...data }
+    return db
+      .prepare("INSERT INTO entries(owner,id,rev,payload) VALUES (?,?,?,?)")
+      .bind(owner, row.id, Date.now() + "-" + randomUUID(), JSON.stringify(row))
+  }
+  const exercises = [
+    ["杠铃卧推", 82.5, "8次"],
+    ["坐姿划船", 60, "10次"],
+    ["哑铃推肩", 17.5, "8次"],
+    ["高位下拉", 55, "10次"],
+  ].map(([name, load, reps]) => ({ id: randomUUID(), name, load, reps, sets: 4, note: "" }))
+  const day = { id: "upper", title: "上肢力量", weekday: null, note: "", exercises }
+  const workout = { kind: "workout", name: "杠铃卧推", unit: "次", sets: 4, reps: 8 }
+  await db.batch([
+    fixture({ kind: "plan", id: "plan", days: [day] }),
+    fixture({ kind: "session", id: "session:" + today, day: day.id }),
+    ...[44.2, 44.1, 44.6, 44.7, 45.1, 44.9, 45.3, 45.9, 45.7, 46.3, 46.1, 46.8].map((value, i) => {
+      const day = date((11 - i) * 2)
+      return fixture({
+        kind: "health",
+        id: "health:" + day + ":vo2",
+        metric: "vo2",
+        date: day,
+        value,
+        source: "手动",
+      })
+    }),
+    fixture({
+      kind: "health",
+      id: "health:" + today + ":rhr",
+      metric: "rhr",
+      date: today,
+      value: 56,
+      source: "手动",
+    }),
+    ...[70, 72.5, 75, 72.5, 77.5, 80, 82.5].map((kg, i) =>
+      fixture({ ...workout, date: date((6 - i) * 3), kg }),
+    ),
+    fixture({ ...workout, name: "坐姿划船", kg: 60, sets: 3, reps: 10 }),
+    fixture({
+      kind: "preferences",
+      id: "preferences",
+      goalMode: "manual",
+      kcal: 2600,
+      protein: 130,
+      fiber: 36,
+      fat: 72,
+      carbs: 358,
+      times: { protein: "20:00", creatine: "09:00", fish: "12:30", vitamin: "09:00" },
+      doses: { creatine: "5 g", fish: "1 粒", vitamin: "1 片" },
+    }),
+    fixture({
+      kind: "food",
+      name: "鸡肉饭",
+      meal: "午餐",
+      portion: "一碗",
+      kcal: 910,
+      protein: 67,
+      fiber: 8,
+      fat: 22,
+      carbs: 111,
+    }),
+    fixture({
+      kind: "food",
+      name: "鸡蛋燕麦",
+      meal: "早餐",
+      portion: "一份",
+      kcal: 730,
+      protein: 29,
+      fiber: 11,
+      fat: 24,
+      carbs: 99,
+    }),
+  ])
+  await page.reload()
+  await expect(page.locator(".hero-report")).toContainText("7 / 16 组")
+  await expect(page.locator(".set-track .filled")).toHaveCount(7)
+  await expect(header).toContainText("82.5 kg")
+  await expect(header.locator(".best-spark")).toHaveCount(1)
+  const next = button(page, "记录下一组 坐姿划船")
+  await expect(next).toContainText("60 kg × 10")
+  const calories = page.locator(".summary-meter.kcal")
+  await expect(calories).toContainText("1640")
+  await expect(page.locator(".summary-meter.protein")).toContainText("96")
+  await expect(page.locator(".summary-fiber")).toContainText("19")
+  for (const action of [
+    button(page, "语音记录"),
+    button(page, "手动记录"),
+    header,
+    next,
+    button(page, "记饮食"),
+  ]) {
+    await expect(action).toBeInViewport({ ratio: 0.98 })
+  }
+  await expect.poll(() => page.locator(".brand img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
+  await frame(page, info, "alpine")
+  if (info.project.name === "iphone") {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await frame(page, info, "alpine-full")
+  }
+  await next.click()
+  await expect(page.getByLabel("重量", { exact: true })).toHaveValue("60")
+  await button(page, "保存训练").click()
+  await expect(page.locator(".hero-report")).toContainText("8 / 16 组")
+  await expect(button(page, "记录下一组 哑铃推肩")).toContainText("17.5 kg")
+  await button(page, "撤销").click()
+  await expect(next).toBeVisible()
+  await button(page, "收起提示").click()
+  await openTab(page, "计划")
+  await expect(page.locator(".report-row")).toContainText("7 / 16 组")
+  await frame(page, info, "alpine-plan")
+  await openTab(page, "今日")
+  await button(page, "上一周").click()
+  await expect(button(page, "回到今天")).toBeVisible()
+  await button(page, "回到今天").click()
+  await expect(next).toBeVisible()
+  await button(page, "查看饮食记录").click()
+  await expect(page.locator(".energy-total")).toContainText("1640 / 2600 千卡")
+  await expect(page.locator(".energy-left strong")).toHaveText("960")
+  await frame(page, info, "alpine-food")
+  await openTab(page, "健康")
+  await expect(button(page, "每日同步")).toBeInViewport()
+  const metrics = page.locator(".metric-select")
+  await expect(metrics.locator(".metric-spark")).toHaveCount(1)
+  await expect(page.locator(".reading-line b")).toHaveText("46.8")
+  await frame(page, info, "alpine-health")
+  await metrics.getByRole("button", { name: /静息心率/ }).click()
+  await expect(page.locator(".reading-line b")).toHaveText("56")
+  await expect(page.locator(".reading-line")).toBeInViewport()
 })

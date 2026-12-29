@@ -1,8 +1,16 @@
 import { assistedLift, canonical, guideFor, similar } from "./exercises"
-import { base, type Benchmark, type Workout, type Exercise, type PlanDay, type Of } from "./model"
+import {
+  base,
+  type Benchmark,
+  type Workout,
+  type Exercise,
+  type SetInput,
+  type PlanDay,
+  type Of,
+} from "./model"
 import { pretty, round } from "./date"
 import { numbers } from "./numerals"
-import { progress } from "./plan"
+import { progress, repCount } from "./plan"
 
 export function restSeconds(note = "") {
   const text = numbers(note).toLowerCase().replace(/\s/g, "")
@@ -37,6 +45,23 @@ export function nextUp(day: PlanDay | undefined, training: Workout[]) {
   const next = day.exercises.find((e) => (report.counts.get(e.id) || 0) < e.sets)
   if (next) return { next, number: 1 + (report.counts.get(next.id) || 0) }
 }
+// Both entry points preview the same set. A replacement never inherits
+// the original exercise's load, and warm-ups do not set the default.
+export function plannedSet(item: Exercise, index: number, date: string, rows: Workout[]): SetInput {
+  const past = rows.filter((w) => !w.warmup && w.date <= date && similar(w.name, item.name))
+  const last = past.sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created)[0]
+  const goal = progression(item, date, past)
+  const { value, unit } = repCount(item.reps)
+  return {
+    name: item.name,
+    kg: item.load ?? last?.kg ?? (guideFor(item.name)?.body ? 0 : null),
+    sets: 1,
+    reps: goal?.target[index] ?? value ?? last?.reps ?? null,
+    unit,
+    planItem: item.id,
+  }
+}
+
 export function forSet(day: PlanDay | undefined, w: Workout) {
   return (
     day?.exercises.find((e) => e.id === w.planItem) ?? day?.exercises.find((e) => similar(w.name, e.name))

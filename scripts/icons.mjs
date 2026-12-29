@@ -1,7 +1,12 @@
 import sharp from "sharp"
-const mark = '<path fill="#141612" d="M22 71 39 29h11L33 71zm15 0 17-42h11L48 71zm15 0 17-42h11L63 71z"/>'
+import { readFile } from "node:fs/promises"
+
+const mark = (await readFile("public/summit.svg", "utf8"))
+  .replace("<svg ", '<svg x="13" y="19" width="74" height="59" ')
+  .replace("#103e32", "#fff9e9")
+  .replace("#ed9136", "#ffb147")
 const icon =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 102 100"><rect width="102" height="100" fill="#c1fa44"/>' +
+  '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100"><rect width="100" height="100" fill="#103e32"/>' +
   mark +
   "</svg>"
 for (const [file, width] of [

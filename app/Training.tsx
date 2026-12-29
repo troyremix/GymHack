@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Square,
   SquarePen,
+  Sun,
   Trophy,
 } from "lucide-react"
 import { pretty, shortDate, timeOf, validDay } from "../lib/date"
@@ -30,7 +31,16 @@ import {
 } from "../lib/model"
 import { formatSet, groupSets } from "../lib/voice"
 import { interpret, speechEntries } from "../lib/training-speech"
-import { records, volume, sessionFor, restSeconds, forSet, nextUp, progression } from "../lib/training"
+import {
+  records,
+  volume,
+  sessionFor,
+  restSeconds,
+  forSet,
+  nextUp,
+  progression,
+  plannedSet,
+} from "../lib/training"
 import { RestStrip, readBack } from "./rest"
 import { progress } from "../lib/plan"
 import {
@@ -40,6 +50,7 @@ import {
   ErrorMsg,
   Numeric,
   SectionTitle,
+  SetTrack,
   Submit,
   Tabs,
   useApp,
@@ -58,26 +69,33 @@ function Hero() {
   const workouts = byKind(todayRows, "workout")
   const n = workouts.reduce((n, w) => n + w.sets, 0)
   const isToday = date === today
-  const primary = workouts.length
-    ? `已练 ${n} 组`
-    : day?.exercises.length
-      ? day.title
-      : isToday
-        ? "今天练什么？"
-        : "补记训练"
+  const report = day?.exercises.length ? progress(day, workouts) : null
+  const primary = report && day ? day.title : n ? `已练 ${n} 组` : isToday ? "今天练什么？" : "补记训练"
   return (
     <section className="training-hero">
       <div className="hero-content">
         <div className="hero-top">
-          <Dumbbell size={19} strokeWidth={2.3} />
+          <Sun size={17} strokeWidth={2.2} />
           {isToday ? "今日训练" : "训练日志"}
+          {report && n > report.done && <span>已练 {n} 组</span>}
         </div>
-        <h1 title={primary}>{primary}</h1>
-        <p>
-          {workouts.length
-            ? `${groupSets(workouts).length} 个动作 · 上次记录 ${timeOf(workouts[0].created)}`
-            : "试着说「卧推 80 公斤，3 组 8 次」"}
-        </p>
+        <h1 title={primary} className={primary.length > 8 ? "long-title" : undefined}>
+          {primary}
+        </h1>
+        {report ? (
+          <div className="hero-report">
+            <span>
+              <b>{report.done}</b> / {report.total} 组
+            </span>
+            <SetTrack done={report.done} total={report.total} />
+          </div>
+        ) : (
+          <p>
+            {workouts.length
+              ? `${groupSets(workouts).length} 个动作 · 最近 ${timeOf(workouts[0].created)}`
+              : "试说「卧推 80 公斤 8 次」"}
+          </p>
+        )}
         <div className="hero-actions">
           <button className="btn primary voice-btn" onClick={speak}>
             <Mic size={22} strokeWidth={2.4} />
@@ -93,9 +111,53 @@ function Hero() {
   )
 }
 function QuickActions() {
-  const { open, days, day, go, todayRows } = useApp()
-  const report = day ? progress(day, byKind(todayRows, "workout")) : null
-  const next = day?.exercises.find((x) => (report?.counts.get(x.id) || 0) < x.sets)
+  const { open, days, day, go, todayRows, date, entries } = useApp()
+  const upcoming = nextUp(day, byKind(todayRows, "workout"))
+  if (day && upcoming) {
+    const { next, number } = upcoming
+    const initial = plannedSet(next, number - 1, date, byKind(entries, "workout"))
+    const load = initial.kg === 0 ? "自重" : initial.kg !== null ? pretty(initial.kg, 2) : null
+    return (
+      <div className="next-line">
+        <button
+          className="next-set"
+          aria-label={"记录下一组 " + next.name}
+          aria-describedby="next-prescription"
+          onClick={() => open({ kind: "workout", initial, dayId: day.id })}
+        >
+          <span className="next-tag">下一组</span>
+          <span className="next-move">
+            <strong>{next.name}</strong>
+            <small>
+              <span className="next-prefix">下一组 </span>
+              {number} / {next.sets} 组
+            </small>
+          </span>
+          <span className="next-load" id="next-prescription">
+            {load && (
+              <span>
+                <b>{load}</b>
+                {!!initial.kg && " kg"}
+              </span>
+            )}
+            {initial.reps !== null && (
+              <span>
+                {load ? " × " : ""}
+                {initial.reps}
+                {!load || initial.unit !== "次" ? " " + initial.unit : ""}
+              </span>
+            )}
+          </span>
+          <span className="next-add">
+            <Plus size={19} />
+          </span>
+        </button>
+        <button className="next-camera" aria-label="体态打卡" onClick={() => open({ kind: "photo" })}>
+          <Camera size={20} />
+        </button>
+      </div>
+    )
+  }
   return (
     <div className="quick-actions">
       <button onClick={() => (days.length ? go("plan") : open({ kind: "planImport" }))}>
@@ -105,13 +167,7 @@ function QuickActions() {
         <div>
           <strong>{days.length ? "训练计划" : "导入计划"}</strong>
           <span>
-            {next
-              ? next.name + " · " + report!.done + "/" + report!.total + " 组"
-              : day && report?.total
-                ? "当日计划已完成"
-                : days.length
-                  ? "查看动作指导"
-                  : "粘贴训练文本"}
+            {day?.exercises.length ? "当日计划已完成" : days.length ? "查看动作指导" : "粘贴训练文本"}
           </span>
         </div>
         <ChevronRight size={18} />

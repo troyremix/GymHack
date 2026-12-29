@@ -1,9 +1,9 @@
 "use client"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ChevronDown, Search, Trophy, X } from "lucide-react"
+import { ChevronDown, Search, X } from "lucide-react"
 import { matchesBest, personalBests, type PersonalBest } from "../lib/bests"
 import { fullDate, pretty, rangeDays } from "../lib/date"
-import { useApp } from "./shared"
+import { Sparkline, useApp } from "./shared"
 
 function WeightCurve({ record }: { record: PersonalBest }) {
   const { days, peak, assisted } = record
@@ -19,6 +19,7 @@ function WeightCurve({ record }: { record: PersonalBest }) {
     x: 6 + (288 * rangeDays(first.date, day.date)) / span,
     y: hi === lo ? 36 : 7 + (58 * (hi - day.kg)) / (hi - lo),
   }))
+  const path = points.map((d) => d.x + "," + d.y).join(" ")
   const label = assisted ? "每日最少辅助" : "每日最大重量"
   return (
     <figure className="best-chart">
@@ -37,13 +38,7 @@ function WeightCurve({ record }: { record: PersonalBest }) {
         aria-label={label + "，从 " + pretty(first.kg, 2) + " kg 到 " + pretty(last.kg, 2) + " kg"}
       >
         <path d="M6 7H294 M6 36H294 M6 65H294" stroke="#d6ddd0" strokeDasharray="3 4" />
-        <polyline
-          points={points.map((d) => d.x + "," + d.y).join(" ")}
-          fill="none"
-          stroke="#48602f"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
+        <polyline points={path} fill="none" stroke="var(--pine)" strokeWidth="2" strokeLinejoin="round" />
         {points.map((d, i) => {
           const best = d.date === peak.date
           if (days.length > 45 && !best && i !== 0 && i !== days.length - 1) return null
@@ -53,8 +48,8 @@ function WeightCurve({ record }: { record: PersonalBest }) {
               cx={d.x}
               cy={d.y}
               r={best ? 4.8 : 3}
-              fill={best ? "var(--lime)" : "white"}
-              stroke="#354626"
+              fill={best ? "var(--gold)" : "white"}
+              stroke="var(--pine)"
               strokeWidth="1.7"
             >
               <title>
@@ -107,6 +102,14 @@ function BestDetails({ record }: { record: PersonalBest }) {
 export function PersonalBests() {
   const { entries, today } = useApp()
   const records = useMemo(() => personalBests(entries, today), [entries, today])
+  const featured = useMemo(
+    () =>
+      records.reduce<PersonalBest | undefined>(
+        (latest, row) => (!latest || row.peak.date > latest.peak.date ? row : latest),
+        undefined,
+      ),
+    [records],
+  )
   const [open, setOpen] = useState(false)
   const [query, search] = useState("")
   const [selected, select] = useState("")
@@ -162,18 +165,33 @@ export function PersonalBests() {
         className="best-head"
         aria-expanded={open}
         aria-controls="best-list"
-        aria-describedby="best-count"
+        aria-describedby={!open && featured ? "best-count best-feature" : "best-count"}
         onClick={toggle}
       >
-        <span className="best-icon">
-          <Trophy size={21} strokeWidth={2.15} />
+        <span className="equipment award" aria-hidden="true" />
+        <span className="best-title">
+          <strong>个人纪录</strong>
+          <span id="best-count" className="best-count">
+            {records.length ? records.length + " 个动作" : "各动作最大重量"}
+          </span>
         </span>
-        <strong>个人纪录</strong>
-        <span id="best-count" className="best-count">
-          {records.length ? records.length + " 个动作" : "各动作最大重量"}
-        </span>
+        {featured && !open && (
+          <>
+            <span className="best-feature" id="best-feature">
+              <span title={featured.name}>{featured.name}</span>
+              <b>
+                {pretty(featured.peak.kg, 2)}{" "}
+                <small>kg{featured.assisted ? " 辅助" : featured.perHand ? " 单只" : ""}</small>
+              </b>
+            </span>
+            <Sparkline
+              className="best-spark"
+              data={featured.days.slice(-30).map((day) => ({ date: day.date, value: day.kg }))}
+            />
+          </>
+        )}
         <span className="best-toggle">
-          {open ? "收起" : "展开"}
+          {open ? "收起" : !featured ? "展开" : null}
           <ChevronDown size={17} className={open ? "rotated" : ""} />
         </span>
       </button>

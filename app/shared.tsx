@@ -15,7 +15,7 @@ import type {
   Photo,
 } from "../lib/model"
 import type { useSpeech } from "./speech"
-import { dayKey, shortDate, weekName } from "../lib/date"
+import { dayKey, rangeDays, shortDate, weekName } from "../lib/date"
 
 export type Tab = "today" | "plan" | "food" | "photos" | "health"
 export type Sheet =
@@ -308,7 +308,64 @@ export function Tabs<T extends string>({
     </div>
   )
 }
-export function ProgressLine({ amount, max, tone = "lime" }: { amount: number; max: number; tone?: string }) {
+// A mini chart keeps missing days as gaps in time. One reading has no trend.
+export function Sparkline({
+  data,
+  className,
+}: {
+  data: { date: string; value: number }[]
+  className: string
+}) {
+  if (data.length < 2) return null
+  const start = data[0].date
+  const span = rangeDays(start, data[data.length - 1].date)
+  if (!span) return null
+  const values = data.map((x) => x.value)
+  const lo = Math.min(...values),
+    hi = Math.max(...values)
+  const points = data.map((x) => {
+    const px = 2 + (68 * rangeDays(start, x.date)) / span
+    const py = hi === lo ? 13 : 3 + (20 * (hi - x.value)) / (hi - lo)
+    return [px, py]
+  })
+  const [x, y] = points[points.length - 1]
+  return (
+    <svg className={className} aria-hidden="true" viewBox="0 0 74 26" preserveAspectRatio="none">
+      <polyline
+        points={points.map((p) => p.join(",")).join(" ")}
+        stroke="currentColor"
+        strokeWidth="1.6"
+        vectorEffect="non-scaling-stroke"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <circle cx={x} cy={y} r="2.75" fill="currentColor" />
+    </svg>
+  )
+}
+export function SetTrack({ done, total }: { done: number; total: number }) {
+  if (!total) return null
+  return (
+    <span className="set-track" aria-hidden="true">
+      {total <= 24 ? (
+        Array.from({ length: total }, (_, i) => <i key={i} className={i < done ? "filled" : ""} />)
+      ) : (
+        <span>
+          <i className="filled" style={{ width: (done / total) * 100 + "%" }} />
+        </span>
+      )}
+    </span>
+  )
+}
+export function ProgressLine({
+  amount,
+  max,
+  tone = "progress",
+}: {
+  amount: number
+  max: number
+  tone?: string
+}) {
   return (
     <div className={"bar " + tone}>
       <div style={{ width: Math.min(100, Math.max(0, (amount * 100) / Math.max(1, max))) + "%" }} />

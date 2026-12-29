@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   ClipboardPaste,
-  ClipboardList,
   FileText,
   Mic,
   Plus,
@@ -12,22 +11,21 @@ import {
   CircleCheck,
   CalendarDays,
 } from "lucide-react"
-import { base, byKind, type Exercise, type SetInput } from "../lib/model"
-import { parsePlan, planText, reusePlanIds, samplePlan, progress, prescription, repCount } from "../lib/plan"
-import { guideFor, similar } from "../lib/exercises"
-import { alternatives, modifySession, sessionFor, progression, sessionDay, nextUp } from "../lib/training"
+import { base, byKind, type Exercise } from "../lib/model"
+import { parsePlan, planText, reusePlanIds, samplePlan, progress, prescription } from "../lib/plan"
+import { guideFor } from "../lib/exercises"
+import {
+  alternatives,
+  modifySession,
+  sessionFor,
+  progression,
+  sessionDay,
+  nextUp,
+  plannedSet,
+} from "../lib/training"
 import { RestStrip } from "./rest"
 import { shortDate } from "../lib/date"
-import {
-  Panel,
-  PageHeading,
-  DateCaption,
-  ProgressLine,
-  Submit,
-  DeleteButton,
-  useApp,
-  ErrorMsg,
-} from "./shared"
+import { Panel, PageHeading, DateCaption, SetTrack, Submit, DeleteButton, useApp, ErrorMsg } from "./shared"
 
 export function PlanImport() {
   const { save, close, days, go, setError, entries, remove } = useApp()
@@ -156,9 +154,7 @@ function EmptyPlan() {
   return (
     <div className="plan-empty">
       <section className="plan-invite">
-        <div className="invite-visual">
-          <ClipboardList size={34} />
-        </div>
+        <span className="equipment dumbbell" aria-hidden="true" />
         <h2>把训练计划贴进来</h2>
         <p>按训练日整理动作、组数和次数。练完一组就能登记，也可以直接说出实际重量。</p>
         <button className="btn primary large" onClick={() => open({ kind: "planImport" })}>
@@ -352,22 +348,9 @@ export function PlanPage() {
   const upcoming = nextUp(showing, workout)
   const record = (item: Exercise) => {
     if (!showing) return
-    const past = byKind(entries, "workout").filter((w) => !w.warmup && w.date <= date)
-    const last = past
-      .filter((w) => similar(w.name, item.name))
-      .sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created)[0]
-    const goal = progression(item, date, past)
     const index = report?.counts.get(item.id) || 0
-    const { value, unit } = repCount(item.reps)
-    const init: SetInput = {
-      name: item.name,
-      kg: item.load ?? last?.kg ?? (guideFor(item.name)?.body ? 0 : null),
-      sets: 1,
-      reps: goal?.target[index] ?? value ?? last?.reps ?? null,
-      unit,
-      planItem: item.id,
-    }
-    open({ kind: "workout", initial: init, dayId: showing.id })
+    const initial = plannedSet(item, index, date, byKind(entries, "workout"))
+    open({ kind: "workout", initial, dayId: showing.id })
   }
   const choose = async () => {
     if (!showing) return
@@ -403,8 +386,31 @@ export function PlanPage() {
             ))}
           </div>
           <section className="surface plan-body">
+            <header className="plan-banner">
+              <div>
+                <span>
+                  {!report.total
+                    ? "休息日"
+                    : report.total === report.done
+                      ? "训练完成"
+                      : showing.id === day?.id && date === today
+                        ? "今日训练"
+                        : "训练进度"}
+                </span>
+                <h2>{showing.title}</h2>
+                {!!report.total && (
+                  <div className="report-row">
+                    <span>
+                      <strong>{report.done}</strong> / {report.total} 组
+                    </span>
+                    <SetTrack done={report.done} total={report.total} />
+                  </div>
+                )}
+              </div>
+              <span className="equipment dumbbell" aria-hidden="true" />
+            </header>
             <div className="section-title">
-              <h2>{showing.title}</h2>
+              <h3>{report.total ? "动作清单" : "休息安排"}</h3>
               {showing.id === day?.id ? (
                 <button className="btn primary" onClick={speak}>
                   <Mic size={18} />
@@ -420,13 +426,6 @@ export function PlanPage() {
             {showing.note && <p className="muted">{showing.note}</p>}
             {!!report.total && (
               <>
-                <div className="report-row">
-                  <span>{report.total === report.done ? "训练完成" : "完成进度"}</span>
-                  <strong>
-                    {report.done} / {report.total} 组
-                  </strong>
-                </div>
-                <ProgressLine amount={report.done} max={report.total} />
                 <div className="exercises">
                   {showing.exercises.map((e) => (
                     <ExerciseRow
