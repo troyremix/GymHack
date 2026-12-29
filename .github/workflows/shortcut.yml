@@ -1,0 +1,25 @@
+name: Sign iPhone shortcut
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  sign:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare a blank template
+        run: |
+          python3 integrations/iphone/build_shortcut.py template.shortcut
+          plutil -lint template.shortcut
+      - name: Sign with Apple Shortcuts
+        run: |
+          shortcuts sign --mode anyone --input template.shortcut --output GymHack.shortcut
+          test -s GymHack.shortcut
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gymhack-shortcut
+          path: GymHack.shortcut
+          retention-days: 7
