@@ -71,16 +71,18 @@ function scaleFactor(before: string, after: string) {
 const keys = ["kcal", "protein", "fiber", "carbs", "fat"] as const
 export type FoodForm = {
   draft: FoodDraft
+  aliasText: string
   basis?: FoodDraft
   estimated?: boolean
   changed: boolean
   remember: boolean
   review: boolean
 }
-export function foodForm(item?: FoodItem): FoodForm {
+export function foodForm(item?: LoggedFood): FoodForm {
   const draft = asDraft(item)
   return {
     draft,
+    aliasText: item?.aliases?.join("、") || "",
     basis: item && draft,
     estimated: item?.estimated,
     changed: false,
@@ -114,11 +116,36 @@ export function portionIssue(form: FoodForm) {
   return form.review ? "无法自动换算。请按新份量核对下方的整份营养。" : ""
 }
 
-export type LoggedFood = FoodItem & Pick<Food, "labelBasis">
+export type LoggedFood = FoodItem & Pick<Food, "labelBasis" | "aliases">
+export const foodKey = (s: string) => s.normalize("NFKC").toLowerCase().trim()
+export function foodAliases(text: string) {
+  const unique = new Map<string, string>()
+  for (const word of text.split(/[,，、;；\n]/)) {
+    const key = foodKey(word)
+    if (key) unique.set(key, word.trim())
+  }
+  return [...unique.values()]
+}
+export function usableFoodName(name: string) {
+  return (
+    /[\p{L}]/u.test(name) &&
+    !/[\ue000-\uf8ff,，、+;；。\n/]|没吃|没喝|别算|不吃|不喝|不要|想吃|取消|^蛋白质补充$/i.test(name) &&
+    !/^(?:\d+(?:\.\d+)?|[半一二三四五六七八九十两]+)\s*(?:千克|公斤|毫升|克|kg|ml|g|斤|个|碗|份|杯|盒|块|瓶|包|勺|片|袋|盘|只)|^(?:半|早餐|晚餐|午餐|加餐|昨天|今天|上次|和|吃了|喝了|大杯|小杯|中杯)$/i.test(
+      name,
+    )
+  )
+}
+export function aliasIssue(text: string) {
+  const words = foodAliases(text)
+  if (words.length > 5 || words.some((word) => word.length > 24)) return "最多 5 个别名，每个不超过 24 字"
+  if (words.some((word) => !usableFoodName(foodKey(word)))) return "别名只写食物简称，多个用顿号隔开"
+  return ""
+}
 // A copy from history is not a new label. When editing the original record,
 // retain its old label independently of the quantity consumed.
-export function foodForLog(item: FoodItem, label?: FoodItem): LoggedFood {
+export function foodForLog(item: FoodItem, label?: FoodItem, aliases?: string[]): LoggedFood {
   const result: LoggedFood = { ...item, custom: label ? true : undefined, labelBasis: undefined }
+  if (aliases) result.aliases = aliases
   if (
     label &&
     (label.name !== item.name ||
@@ -133,5 +160,10 @@ export function foodForLog(item: FoodItem, label?: FoodItem): LoggedFood {
 export function manualFood(form: FoodForm, entry?: LoggedFood) {
   const item = { ...fromDraft(form.draft), estimated: form.estimated }
   const savedLabel = entry?.custom ? entry.labelBasis || entry : undefined
-  return foodForLog(item, form.remember ? item : savedLabel)
+  const aliases = foodAliases(form.aliasText)
+  return foodForLog(
+    item,
+    form.remember ? item : savedLabel,
+    aliases.length || entry?.aliases ? aliases : undefined,
+  )
 }

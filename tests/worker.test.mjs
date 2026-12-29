@@ -144,6 +144,32 @@ test("production artifact authenticates, serves and persists an isolated journal
   })
   assert.equal(deletion.status, 200)
   assert.equal((await request(url)).status, 404)
+
+  const label = { name: "测试饮品", portion: "400ml", kcal: 184, protein: 8, fiber: 1, custom: true }
+  const meal = {
+    ...label,
+    kind: "food",
+    id: randomUUID(),
+    meal: "加餐",
+    created: Date.now(),
+    date: "2026-12-29",
+    portion: "200ml",
+    kcal: 92,
+    protein: 4,
+    fiber: 0.5,
+    aliases: ["测试半杯", "备用简称"],
+    labelBasis: label,
+  }
+  const commitFood = (data) => postBatch([{ id: meal.id, data, rev: Date.now() + "-" + randomUUID() }])
+  assert.equal((await commitFood(meal)).status, 200)
+  const restored = await (await request("/api/entries?after=" + afterFirst)).json()
+  assert.deepEqual(restored.changes.find((c) => c.id === meal.id)?.data, meal)
+  assert.equal((await commitFood({ ...meal, aliases: Array(6).fill("超限") })).status, 422)
+  const privateFood = await request("/api/entries?after=" + afterFirst, {
+    headers: { ...headers, "oai-authenticated-user-id": "different-user" },
+  })
+  assert.equal(privateFood.status, 403)
+  assert.ok(!(await privateFood.text()).includes("备用简称"))
 })
 
 import { relay } from "../integrations/iphone/receiver.mjs"

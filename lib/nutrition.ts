@@ -1,11 +1,14 @@
 import { foodTable } from "./food-table"
-import { servingSize, type LoggedFood } from "./food-portion"
+import { foodKey, servingSize, usableFoodName, type LoggedFood } from "./food-portion"
+import { indexFoods, type FamiliarFood } from "./food-memory"
+import { brandNames, menuItem, menuSearch } from "./menus/catalog"
+import { extractMenu, sharedMeal } from "./menus/recognize"
 import { dishes, inferDish, pantry } from "./cuisine"
 import { numbers } from "./numerals"
 import { pretty, round } from "./date"
 import { totals, type Food, type FoodItem } from "./model"
 import type { Goals } from "./targets"
-import { dishesCatalog, extractDrinks, type CatalogFood } from "./local-foods"
+import { dishesCatalog, extractDrinks, normalizeDrinks, type CatalogFood } from "./local-foods"
 export type { CatalogFood } from "./local-foods"
 export const foods = foodTable.map(([id, names, grams, unit, kcal, protein, fiber, carbs, fat]) => ({
   id,
@@ -30,6 +33,8 @@ export type Serving = {
   guessed: boolean
   original?: FoodItem
   confirmedLabel?: FoodItem
+  aliases?: string[]
+  memory?: "常用份量" | "个人标签" | "上次记录"
   picked?: boolean
 }
 // Keep verified entries and established aliases ahead of approximate recipes.
@@ -52,7 +57,7 @@ const lookup = (names: Iterable<string>) =>
     )
     .join("|")
 const quantity = String.raw`(?:\d+(?:\.\d+)?|半|[一二三四五六七八九十百千两零]+(?:点[零一二三四五六七八九]+)?)`
-const measure = String.raw`(?:千克|公斤|毫升|克|kg|g|ml|升|l|斤|两|个|份|颗|碗|杯|罐|瓶|包|袋|笼|盒|块|只|勺|片|根|把|瓣|张|条|枚|盘|碟|串|道|盅|口|支|尾|壶|客|大盘|小盘|大碗|小碗|大份|小份|大碟|小碟)`
+const measure = String.raw`(?:千克|公斤|毫升|克|kg|g|ml|升|l|斤|两|个|份|颗|碗|杯|罐|瓶|包|袋|笼|盒|块|只|勺|片|根|把|瓣|张|条|枚|盘|碟|串|道|盅|口|支|尾|壶|客|对|大盘|小盘|大碗|小碗|大份|小份|大碟|小碟)`
 // Capture the entire range as a single measurement, even if both ends use a
 // unit. Otherwise unpunctuated dictation may split the first endpoint away.
 const separator = /(?:[-–—~至到]|或者?)/
@@ -79,6 +84,11 @@ function gramsFor(food: CatalogFood, qty: number, measure: string) {
   if (/^[大小][份盘碗碟]$/.test(measure))
     return gramsFor(food, qty * (measure[0] === "大" ? 1.5 : 0.7), measure[1])
   if (measure in units) return units[measure] * qty
+  if (food.pieces && /^(块|只|个|颗|条|根|对|枚|支)$/.test(measure))
+    return (qty * (measure === "对" ? 2 : 1) * food.grams) / food.pieces
+  if (food.menu && /^(盒|包)$/.test(measure) && food.unit === "份") return qty * food.grams
+  if (food.menu && measure === "片" && /毛肚|牛肉|肥牛|羊肉|鱼片|午餐肉|土豆片|藕片/.test(food.name))
+    return qty * 15
   if (
     /^(盘|碟|碗)$/.test(measure) &&
     /水饺|馄饨|饺子|抄手|云吞|煎饺|锅贴/.test(food.name) &&
@@ -167,13 +177,14 @@ function pendingQuantity(
   // Ask for the total number of pieces. A reference weight for one dumpling
   // cannot tell us how many are in a restaurant serving.
   const servingOfPieces =
-    /^[大小]?份$/.test(unit) && food.measure !== "份" && aliases.get(name)?.unit === "个"
-  if (!servingOfPieces && !choices) return
+    /^[大小]?份$/.test(unit) && !food.menu && food.measure !== "份" && aliases.get(name)?.unit === "个"
+  const packagedPieces = food.menu && /^(盒|包|袋)$/.test(unit) && /^(个|块|只)$/.test(food.unit)
+  if (!servingOfPieces && !packagedPieces && !choices) return
   return {
     food,
     phrase: amount[0] + name,
-    unit: servingOfPieces ? "个" : unit || food.unit,
-    choices: servingOfPieces ? [] : (choices ?? []),
+    unit: packagedPieces ? food.unit : servingOfPieces ? "个" : unit || food.unit,
+    choices: servingOfPieces || packagedPieces ? [] : (choices ?? []),
   }
 }
 function clarifiesServing(unit: string | undefined, nextUnit: string, food?: CatalogFood) {
@@ -215,7 +226,7 @@ export function estimatedServing(item: FoodItem, phrase?: string): Serving {
 function standardServing(food: CatalogFood, saved?: Serving) {
   if (!saved) return food
   if (food.id !== 9200000 && saved.food.measure === food.measure)
-    return { ...saved.food, unit: food.unit, grams: food.grams }
+    return { ...saved.food, unit: food.unit, grams: food.grams, menu: food.menu, pieces: food.pieces }
   const label = saved.original?.portion.match(/^(\d+(?:\.\d+)?)\s*([大小]?)([\u4e00-\u9fff]) · 约/)
   if (!label || !Number(label[1])) return saved.food
   const multiplier = label[2] === "大" ? 1.5 : label[2] === "小" ? 0.7 : 1
@@ -279,7 +290,9 @@ export function lookupFood(query: string) {
   const q = query.trim().normalize("NFKC").toLowerCase()
   const seen = new Set<string>()
   const matches: CatalogFood[] = []
-  const exact = aliases.get(q)
+  const exact = menuItem(q) ?? aliases.get(q)
+  const menu = menuSearch(q)
+  if (brandNames.match(q)) return menu.slice(0, 10)
   for (const f of exact ? [exact, ...catalog] : catalog) {
     if (!seen.has(f.name) && (f === exact || f.names.some((n) => n.includes(q)))) {
       seen.add(f.name)
@@ -287,7 +300,101 @@ export function lookupFood(query: string) {
       if (matches.length === 10) break
     }
   }
-  return matches
+  return [...matches, ...menu.filter((f) => !seen.has(f.name))].slice(0, 10)
+}
+// React replaces the history array on sync, edits, deletion and undo.
+// Cache only for that immutable snapshot, never by account name or in storage.
+const memories = new WeakMap<LoggedFood[], ReturnType<typeof indexFoods>>()
+function memoryOf(history: LoggedFood[]) {
+  let memory = memories.get(history)
+  if (!memory) {
+    memory = indexFoods(history, (key) => menuItem(key) ?? aliases.get(key))
+    memories.set(history, memory)
+  }
+  return memory
+}
+function familiarBase(item: FamiliarFood) {
+  return item.catalog || recall(item.label || item.common || item.latest).food
+}
+export function personalAliases(name: string, history: LoggedFood[]) {
+  const key = foodKey(name)
+  const actual = menuItem(key) ?? aliases.get(key)
+  return memoryOf(history).foods.get(actual ? foodKey(actual.name) : key)?.aliases
+}
+
+function personalized(food: CatalogFood, known?: FamiliarFood, portion?: RegExpMatchArray): Serving {
+  const saved = known?.label && recall(known.label)
+  const source = standardServing(food, saved)
+  if (!portion && !food.explicitSize) {
+    if (known?.common) {
+      const usual = recall(known.common)
+      // Older manual logs can say "2个" without the weight. Use the
+      // catalog's own count unit only, never a generic mass for a bowl.
+      if (
+        usual.food.measure === "份" &&
+        source.measure !== "份" &&
+        usual.food.unit.replace(/^[大小]/, "") === source.unit
+      ) {
+        return { ...measuredServing(source, usual.g, usual.food.unit), memory: "常用份量" }
+      }
+      if (
+        usual.food.measure === source.measure &&
+        (source.measure !== "份" || usual.food.unit === source.unit)
+      ) {
+        // A portion supplies only the quantity. A later label can supersede
+        // the old macros without overwriting the portion or past records.
+        const label = known.common.portion.split("·")
+        if (source.id === 9200000 && !saved) return { ...usual, memory: "常用份量" }
+        return {
+          food: source,
+          g: usual.g,
+          guessed: label.length > 1,
+          unitLabel: label.length > 1 ? label[0].trim() : "",
+          memory: "常用份量",
+        }
+      }
+    }
+    if (saved) return { ...saved, memory: "个人标签" }
+    if (food.id === 9200000 && known) return { ...recall(known.latest), memory: "上次记录" }
+  }
+  if (!portion && saved && source.measure === "份") return { ...saved, memory: "个人标签" }
+  return { ...serving(source, portion), memory: saved ? "个人标签" : undefined }
+}
+export function foodSuggestions(query: string, history: LoggedFood[], limit = 10) {
+  const q = foodKey(query)
+  const brand = brandNames.match(q)
+  const key = brand ? foodKey(brand.value.name) + q.slice(brand.term.length).trim() : q
+  const { foods, frequent, aliases: personal } = memoryOf(history)
+  const options: Serving[] = []
+  const seen = new Set<string>()
+  function add(food: CatalogFood, known?: FamiliarFood) {
+    if (options.length >= limit) return
+    const item = personalized(food, known)
+    const key = foodKey(item.food.name)
+    if (!seen.has(key) && item.g > 0 && item.g <= 10000) {
+      seen.add(key)
+      options.push(item)
+    }
+  }
+  const exact = personal.get(q) || foods.get(key)
+  if (exact) add(familiarBase(exact), exact)
+  for (const known of q ? [...frequent, ...foods.values()] : frequent) {
+    if (!known.count) continue
+    if (options.length >= (q ? limit : 5)) break
+    if (
+      !q ||
+      known.key.includes(key) ||
+      known.aliases?.some((a) => foodKey(a).includes(q)) ||
+      known.catalog?.names.some((a) => foodKey(a).includes(q))
+    )
+      add(familiarBase(known), known)
+  }
+  const candidates = brand ? menuSearch(q) : lookupFood(q)
+  for (const food of candidates) {
+    if (options.length >= limit) break
+    add(food, foods.get(foodKey(food.name)))
+  }
+  return options
 }
 function leftOver(s: string) {
   return s.replace(
@@ -317,7 +424,7 @@ function splitOrders(piece: string, namedUnits: RegExp | null) {
   return breaks.map((from, i) => piece.slice(from, breaks[i + 1]).trim())
 }
 const decoration =
-  /^(?:(?:特色|招牌菜|招牌|秘制|家常版?|现炒|私房|农家|外卖|食堂|正宗|经典|湖南|四川|重庆|新疆|广东|广西|湘味|川味|川式|粤式|港式|广式|徽派|新式|上海|懒人|简易版?|老式|手工|速冻|乡村|台式|家里做|自制|自家|空气炸锅|烤箱版|微波炉|电饭煲|蒸箱|现做|新鲜|清淡|少盐|微辣|香辣味|麦当劳|肯德基|汉堡王|必胜客|沙县小吃)的?)+/
+  /^(?:(?:特色|招牌菜|招牌|秘制|家常版?|现炒|私房|农家|外卖|食堂|正宗|经典|湖南|四川|重庆|新疆|广东|广西|湘味|川味|川式|粤式|港式|广式|徽派|新式|上海|懒人|简易版?|老式|手工|速冻|乡村|台式|家里做|自制|自家|空气炸锅|烤箱版|微波炉|电饭煲|蒸箱|现做|新鲜|清淡|少盐|微辣|香辣味|汉堡王|必胜客|沙县小吃)的?)+/
 function findDishes(piece: string, names: Map<string, CatalogFood>) {
   const words = piece.replace(boundaries, "|").split(/[|\ue000-\uf8ff]/)
   for (const raw of words) {
@@ -330,7 +437,7 @@ function findDishes(piece: string, names: Map<string, CatalogFood>) {
       .replace(/[\s()的]+$/, "")
       .replace(/(?:熟重|净重|共|大约|大概|约)$/, "")
       .trim()
-    if (!word || names.has(word)) continue
+    if (!word || names.has(word) || brandNames.match(word)) continue
     const known = aliases.get(word) ?? (word === "鸡" ? aliases.get("鸡肉") : undefined)
     if (known) {
       names.set(word, known)
@@ -371,16 +478,55 @@ export function canEstimate(missing: string[]) {
     missing.every((part) => part.length <= 80 && !excluded.test(part) && !/请核对|原餐没有/.test(part))
   )
 }
+// Protect a personal name before parsing component words like "拿铁" or
+// "鸡蛋". Do not replace a substring inside a different food or brand.
+// Short-lived tokens never go into the journal, suggestions or handoff text.
+function personalNames(input: string, memory: ReturnType<typeof indexFoods>) {
+  const tokens = new Map<string, CatalogFood>()
+  const present = new Map<string, FamiliarFood>()
+  for (const [name, item] of memory.aliases) if (input.includes(name)) present.set(name, item)
+  for (const [name, item] of memory.foods) {
+    if (item.catalog || !input.includes(name) || !usableFoodName(name)) continue
+    if (item.label || !present.has(name)) present.set(name, item)
+  }
+  if (!present.size) return { text: input, tokens }
+  const text = input.replace(new RegExp(lookup(present.keys()), "gi"), (name: string, pos: number) => {
+    const entry = present.get(name)!
+    const before = input
+      .slice(0, pos)
+      .split(/[,、+;。/\n]|以及|和|还有|外加|配了?/)
+      .at(-1)!
+    const after = input.slice(pos + name.length).split(/[,、+;。/\n]|以及|和|还有|外加|配了?/)[0]
+    const modifiers = /(?:超大|大|中|小)杯|冰的?|热的?|少冰|去冰|无糖|半糖|少糖|[一二三四五六七八九\d]分糖/g
+    if (
+      leftOver(before.replace(modifiers, "").replace(boundaries, "")) ||
+      leftOver(after.replace(modifiers, "").replace(boundaries, ""))
+    )
+      return name
+    const food = familiarBase(entry)
+    if (food.menu && (before + after).match(modifiers)) {
+      return food.name
+        .replace(/（[^（）]+）$/, "")
+        .normalize("NFKC")
+        .toLowerCase()
+    }
+    const token = String.fromCharCode(0xf100 + tokens.size)
+    tokens.set(token, food)
+    return token
+  })
+  return { text, tokens }
+}
 export function parseFood(s: string, personal: LoggedFood[] = []) {
   const items: Serving[] = [],
     pending: FoodQuantity[] = [],
     unknown: string[] = []
   const normalized = s
+    .replace(/[\ue000-\uf8ff]/g, " ")
     .normalize("NFKC")
     .toLowerCase()
     .replace(/^(?:请)?(?:帮我|给我)?(?:记一下|记录一下|记录|记下)\s*/, "")
     .replace(/三文治/g, "三明治")
-    .replace(/(麦当劳|肯德基|汉堡王|必胜客)(?=[一二三四五六七八九十两半\d]+(?:份|块|个))/g, "")
+    .replace(/(汉堡王|必胜客)(?=[一二三四五六七八九十两半\d]+(?:份|块|个))/g, "")
     .replace(/\s+(?=微辣|少油|多油|少盐|去皮|带皮)/g, "")
     .replace(/(微辣|少盐)(?=$|[，,+、。])/g, "")
     .replace(
@@ -419,29 +565,20 @@ export function parseFood(s: string, personal: LoggedFood[] = []) {
       const range = rangeChoices(n, "两")
       return (range?.length ? range.join("到") : quantityNumber(n)) + "两"
     })
-  const { text: input, drinksByToken } = extractDrinks(normalized)
-  const labels = new Map<string, Serving>()
+  const personalInput = personalNames(normalized, memoryOf(personal))
+  const menu = extractMenu(normalizeDrinks(personalInput.text))
+  const { text: input, drinksByToken } = extractDrinks(menu.text)
+  const memory = memoryOf(personal)
   // Only compile aliases which are actually present in this short utterance.
   const names = new Map<string, CatalogFood>()
   for (const [n, f] of aliases) if (input.includes(n) && (n.length > 1 || f.id < 9400000)) names.set(n, f)
-  const drinkNames = new Set([...drinksByToken.values()].map((f) => f.name.normalize("NFKC").toLowerCase()))
-  for (const saved of personal) {
-    const f = saved.labelBasis || saved
-    const key = f.name.normalize("NFKC").toLowerCase()
-    const n = (aliases.get(key)?.name || f.name).normalize("NFKC").toLowerCase()
-    if (
-      !f.custom ||
-      !n ||
-      labels.has(n) ||
-      n === "蛋白质补充" ||
-      (!normalized.includes(n.split("(")[0]) && !drinkNames.has(n) && !aliases.has(key))
-    )
-      continue
-    const a = recall(f)
-    labels.set(n, a)
-    if (input.includes(n) && !names.has(n)) names.set(n, a.food)
+  for (const [alias, known] of memory.aliases) {
+    if (input.includes(alias) && !names.has(alias)) names.set(alias, familiarBase(known))
   }
   for (const [token, drink] of drinksByToken) names.set(token, drink)
+  for (const [token, dish] of menu.tokens) names.set(token, dish)
+  for (const [token, food] of personalInput.tokens) names.set(token, food)
+  const restored = (s: string) => s.trim().replace(/[\ue000-\uf8ff]/g, (t) => names.get(t)?.name || "")
   const pieces = input.split(
     /[,，、\n;+；。/]+|(?:以及|和(?!风)|还有|加上|搭配|再来|外加|另外|配了?)|\s+and\s+/,
   )
@@ -449,8 +586,11 @@ export function parseFood(s: string, personal: LoggedFood[] = []) {
   const namedUnits = named.length ? new RegExp(lookup(named), "gi") : null
   for (const piece of pieces.flatMap((s) => splitOrders(s, namedUnits))) {
     if (!piece.trim()) continue
-    if (excluded.test(piece) && !aliases.has(piece.replace(boundaries, "").trim())) {
-      unknown.push(piece.trim())
+    if (
+      sharedMeal.test(piece) ||
+      (excluded.test(piece) && !aliases.has(piece.replace(boundaries, "").trim()))
+    ) {
+      unknown.push(restored(piece))
       continue
     }
     // Match the whole dish before looking up any ingredient contained in it.
@@ -459,7 +599,7 @@ export function parseFood(s: string, personal: LoggedFood[] = []) {
     const pattern = new RegExp(lookup(names.keys()) || "(?!)", "gi")
     const hits = [...piece.matchAll(pattern)]
     if (!hits.length) {
-      if (leftOver(piece)) unknown.push(piece.trim())
+      if (leftOver(piece)) unknown.push(restored(piece))
       continue
     }
     // Match servings on either side of each food, including unpunctuated dictation.
@@ -491,19 +631,20 @@ export function parseFood(s: string, personal: LoggedFood[] = []) {
     }
     if (partial) {
       // Never charge for a fragment of an unknown dish, e.g. the apple in a phone name.
-      unknown.push(piece.trim())
+      unknown.push(restored(piece))
       continue
     }
     hits.forEach((hit, i) => {
       const food = names.get(hit[0])!
-      const saved = labels.get(food.name.normalize("NFKC").toLowerCase())
+      const known = memory.foods.get(foodKey(food.name))
+      const saved = known?.label && recall(known.label)
       const standard = standardServing(food, saved)
       const ask = pendingQuantity(standard, portions[i], hit[0].match(/[\ue000-\uf8ff]/) ? food.name : hit[0])
       if (ask) {
         pending.push(ask)
         return
       }
-      const amount = saved && !portions[i] ? saved : serving(standard, portions[i])
+      const amount = personalized(food, known, portions[i])
       if (!Number.isFinite(amount.g) || amount.g <= 0 || amount.g > 10000)
         unknown.push(food.name + (portions[i]?.[0] || ""))
       else items.push(amount)

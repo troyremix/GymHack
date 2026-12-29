@@ -1,6 +1,9 @@
 "use client"
 import { useMemo, useState, useEffect } from "react"
 import "./food-quantities.css"
+import "./food-search.css"
+import { brandNames, stores } from "../lib/menus/catalog"
+import { sharedMeal } from "../lib/menus/recognize"
 import {
   Beef,
   Calculator,
@@ -38,16 +41,19 @@ import {
   estimatedServing,
   mealPreview,
   remainingKcal,
-  lookupFood,
+  foodSuggestions,
+  personalAliases,
   nutritionNotes,
   recall,
   resolveQuantity,
-  serving,
   servingUnit,
   type FoodQuantity,
   type Serving,
 } from "../lib/nutrition"
 import {
+  aliasIssue,
+  foodAliases,
+  foodKey,
   editFood,
   foodForLog,
   foodForm,
@@ -57,6 +63,7 @@ import {
   manualFood,
   portionIssue,
   type FoodForm,
+  type LoggedFood,
 } from "../lib/food-portion"
 import { estimateQuestion, readEstimates } from "../lib/meal-paste"
 import { suggestMeals, understandMeal } from "../lib/meals"
@@ -529,6 +536,7 @@ function DraftFields({
   const { draft } = form
   const update = (next: FoodForm["draft"]) => set(editFood(form, next))
   const issue = portionIssue(form)
+  const aliasError = aliasIssue(form.aliasText)
   return (
     <>
       <div className="fields pair">
@@ -601,6 +609,21 @@ function DraftFields({
           set={(v) => update({ ...draft, fat: v })}
         />
       </div>
+      <label className="field">
+        <span>别名（选填）</span>
+        <input
+          value={form.aliasText}
+          onChange={(e) => set({ ...form, aliasText: e.target.value })}
+          maxLength={124}
+          autoComplete="off"
+          placeholder="如 早咖、我的拿铁"
+        />
+      </label>
+      {aliasError && (
+        <small className="alias-error" role="status">
+          {aliasError}
+        </small>
+      )}
       {manual && form.changed && !issue && (
         <label className="checkbox">
           <input
@@ -623,18 +646,20 @@ function LabelEdit({
   apply,
   cancel,
 }: {
-  initial: FoodItem
+  initial: LoggedFood
   apply: (i: Serving) => void
   cancel: () => void
 }) {
   const [form, set] = useState(() => {
-    if (initial.kcal || initial.fiber || initial.protein) return foodForm(initial)
+    if (initial.kcal || initial.fiber || initial.protein || initial.estimated || initial.custom)
+      return foodForm(initial)
     const blank = foodForm()
     return { ...blank, draft: { ...blank.draft, name: initial.name, portion: initial.portion } }
   })
   const d = form.draft
   const valid =
     !portionIssue(form) &&
+    !aliasIssue(form.aliasText) &&
     !!d.name.trim() &&
     (hasValue(d.kcal) || fromMacros(d) !== undefined) &&
     [d.kcal, d.protein, d.fiber, d.carbs, d.fat].every((n) => !n || (hasValue(n) && Number(n) >= 0))
@@ -650,7 +675,12 @@ function LabelEdit({
           disabled={!valid}
           onClick={() => {
             const label = { ...fromDraft(d), custom: true }
-            apply({ ...recall(label), confirmedLabel: label })
+            const aliases = foodAliases(form.aliasText)
+            apply({
+              ...recall(label),
+              confirmedLabel: label,
+              aliases: aliases.length || initial.aliases ? aliases : undefined,
+            })
           }}
         >
           使用标签数值
@@ -661,12 +691,14 @@ function LabelEdit({
 }
 function PortionEditor({
   item,
+  history,
   onChange,
   onRemove,
   editingLabel,
   editLabel,
 }: {
   item: Serving
+  history: Food[]
   editingLabel: boolean
   editLabel: (enabled: boolean) => void
   onChange: (i: Serving) => void
@@ -680,7 +712,7 @@ function PortionEditor({
   if (editingLabel)
     return (
       <LabelEdit
-        initial={f}
+        initial={{ ...f, aliases: item.aliases || personalAliases(f.name, history) }}
         apply={(i) => {
           onChange({ ...i, picked: item.picked })
           editLabel(false)
@@ -689,6 +721,16 @@ function PortionEditor({
       />
     )
   const measure = servingUnit(item.food)
+  const variant = f.name.match(/^(.+)（([^（）]+)）$/)
+  const size = variant?.[2] || ""
+  const label = item.guessed ? item.unitLabel.replace(/^0\.5/, "半") : ""
+  const portion = [
+    size && !(size.endsWith("块") && /[块个只]$/.test(label)) ? size.replace("·", " · ") : "",
+    size && /^1[杯碗份]$/.test(label) ? "" : label,
+    (f.estimated || item.guessed ? "约 " : "") + pretty(f.kcal, 0) + " 千卡",
+  ]
+    .filter(Boolean)
+    .join(" · ")
   return (
     <div className="portion">
       <button
@@ -697,13 +739,20 @@ function PortionEditor({
         onClick={() => editLabel(true)}
         aria-label={f.name + "按标签修改"}
       >
-        <strong>{f.name}</strong>
-        <small>
-          {item.guessed && item.unitLabel ? item.unitLabel + " · " : ""}
-          {f.estimated || item.guessed ? "约" : ""}
-          {pretty(f.kcal, 0)} 千卡
-        </small>
-        {item.food.basis && <small>参考{item.food.basis}</small>}
+        <strong>{variant?.[1] || f.name}</strong>
+        <small>{portion}</small>
+        {item.memory && (
+          <small className="serving-memory">
+            {item.memory}
+            {item.memory === "常用份量" && item.food.custom ? " · 个人标签" : ""}
+          </small>
+        )}
+        {item.food.basis && (
+          <small>
+            {item.food.menu ? "" : "参考"}
+            {item.food.basis}
+          </small>
+        )}
       </button>
       <div className="portion-input">
         <input
@@ -715,7 +764,13 @@ function PortionEditor({
             const val = e.target.value.replace(",", ".")
             if (/^\d{0,5}(?:\.\d)?$/.test(val) || /^\d+\.$/.test(val)) {
               setV(val)
-              onChange({ ...item, g: Number(val), guessed: false, unitLabel: "" })
+              onChange({
+                ...item,
+                g: Number(val),
+                guessed: false,
+                unitLabel: "",
+                memory: item.food.custom ? "个人标签" : undefined,
+              })
             }
           }}
         />
@@ -877,6 +932,109 @@ function AskForEstimate({ missing }: { missing: string[] }) {
   )
 }
 
+function FoodChoices({
+  query,
+  history,
+  add,
+  browse,
+  dismiss,
+  showStores,
+}: {
+  query: string
+  history: Food[]
+  add: (item: Serving, store?: string) => void
+  browse: (store: string) => void
+  dismiss: () => void
+  showStores: boolean
+}) {
+  const [page, setPage] = useState(0)
+  const brand = brandNames.match(foodKey(query))?.value.name
+  const results = useMemo(
+    () => foodSuggestions(query, history, brand ? 160 : query ? 10 : 6),
+    [query, history, brand],
+  )
+  const pageSize = 6
+  const pages = Math.ceil(results.length / pageSize)
+  const start = (page % Math.max(1, pages)) * pageSize
+  const ranked = useMemo(() => {
+    const latest = new Map<string, number>()
+    history.forEach(({ name }, i) => {
+      const store = brandNames.match(foodKey(name))?.value.name
+      if (store && !latest.has(store)) latest.set(store, i)
+    })
+    return [...stores].sort((a, b) => (latest.get(a) ?? Infinity) - (latest.get(b) ?? Infinity))
+  }, [history])
+  if (!results.length) return null
+  if (brand)
+    return (
+      <section className="food-menu" aria-label={brand + "餐品"}>
+        <div className="food-menu-heading">
+          <strong>{brand === "兰州" ? "兰州拉面店" : brand}</strong>
+          {pages > 1 && (
+            <button className="text-btn" type="button" onClick={() => setPage((page + 1) % pages)}>
+              换一批{" "}
+              <small>
+                {start / pageSize + 1} / {pages}
+              </small>
+            </button>
+          )}
+          <button type="button" aria-label="关闭餐品列表" className="icon-btn" onClick={dismiss}>
+            <X size={17} />
+          </button>
+        </div>
+        <div className="menu-options">
+          {results.slice(start, start + pageSize).map((s) => {
+            const f = calculate(s)
+            const name = f.name.startsWith(brand) ? f.name.slice(brand.length) : f.name
+            return (
+              <button key={f.name} type="button" aria-label={"添加" + f.name} onClick={() => add(s, brand)}>
+                <span>
+                  {name}
+                  <small>
+                    {s.memory ? s.memory + " · " : ""}
+                    {pretty(s.g)} {servingUnit(s.food)} · 约 {pretty(f.kcal, 0)} 千卡
+                  </small>
+                </span>
+                <Plus size={16} />
+              </button>
+            )
+          })}
+        </div>
+      </section>
+    )
+  return (
+    <>
+      <div className="stack tight">
+        <small className="subtle">{query ? "匹配食物" : "常用食物"}</small>
+        <div className="chips food-favorites">
+          {results.map((s) => (
+            <button type="button" className="chip" key={s.food.name} onClick={() => add(s)}>
+              <Plus size={14} />
+              <span>
+                {s.food.name}
+                {s.memory && (
+                  <small>
+                    {" "}
+                    · {pretty(s.g)} {servingUnit(s.food)}
+                  </small>
+                )}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {showStores && !query && (
+        <div className="store-rail" role="group" aria-label="连锁餐品">
+          {ranked.map((store) => (
+            <button type="button" key={store} onClick={() => browse(store)}>
+              {store === "兰州" ? "兰州拉面店" : store}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
 export function FoodPanel({
   suggest,
   initial,
@@ -929,7 +1087,42 @@ export function FoodPanel({
       })
       .slice(0, 5)
   }, [entries])
-  const search = pending.length || (servings.length && !unknown.length) ? [] : lookupFood(text)
+  const allFoods = useMemo(() => byKind(entries, "food"), [entries])
+  const [store, browse] = useState("")
+  const query = store || (unknown.length === 1 ? unknown[0] : text)
+  const match = brandNames.match(foodKey(query))
+  const brandOnly = !!match && match.term === foodKey(query)
+  const canPick =
+    !pending.length &&
+    !fixUnknown &&
+    !issue &&
+    editingLabel < 0 &&
+    unknown.length <= 1 &&
+    (!servings.length || !!unknown.length || !!store)
+  const picking = canPick && !!match && (brandOnly || foodSuggestions(query, allFoods, 1).length > 0)
+  function dismissMenu() {
+    browse("")
+    if (brandOnly || picking) {
+      setText("")
+      unresolved([])
+      changeServings((prev) => prev.map((s) => ({ ...s, picked: true })))
+    }
+  }
+  function openStore(brand: string) {
+    setText(brand)
+    browse(brand)
+  }
+  const choices = canPick && (
+    <FoodChoices
+      key={query}
+      query={query}
+      history={allFoods}
+      add={add}
+      browse={openStore}
+      dismiss={dismissMenu}
+      showStores={!suggest}
+    />
+  )
   function pasteEstimates(s: string) {
     const result = readEstimates(s)
     if (!result) return false
@@ -945,6 +1138,7 @@ export function FoodPanel({
       setIssue("还有 " + unknown.length + " 项未识别，请只粘贴这些菜的完整明细。")
       return true
     }
+    browse("")
     const incoming = result.items
     if (servings.some((s) => incoming.some((f) => f.name === s.food.name || s.food.names.includes(f.name)))) {
       setIssue("明细里有已列出的菜，请先核对，避免重复记录。")
@@ -970,6 +1164,7 @@ export function FoodPanel({
   }
   function parse(s: string, at = when) {
     if (pasteEstimates(s)) return
+    browse("")
     setText(s)
     editLabel(-1)
     setIssue("")
@@ -984,15 +1179,27 @@ export function FoodPanel({
     unresolved(r.unknown)
     accept(false)
   }
-  function add(s: Serving) {
+  function add(s: Serving, brand?: string) {
+    openStore(brand || "")
     editLabel(-1)
-    changeServings((prev) => [...prev.filter((p) => p.picked), { ...s, picked: true }])
-    setText("")
+    changeServings((prev) => [...prev.map((p) => ({ ...p, picked: true })), { ...s, picked: true }])
     setSource("")
     unresolved([])
     accept(false)
     setError("")
     setIssue("")
+  }
+  function updateServing(index: number, next: Serving) {
+    // After a label is explicitly confirmed, typing a second item must not
+    // erase that correction or regenerate a second copy from the original text.
+    const keep = !!next.confirmedLabel && !next.picked && !pending.length && !unknown.length
+    if (keep) setText("")
+    changeServings((prev) =>
+      prev.map((s, i) => {
+        const item = i === index ? next : s
+        return keep ? { ...item, picked: true } : item
+      }),
+    )
   }
   const quick = mode === "快速估算"
   const proteinAmount = parseFloat(grams) || 0
@@ -1000,9 +1207,11 @@ export function FoodPanel({
   const customKcal = manualKcal && hasValue(draft.kcal)
   const autoKcal = round(proteinAmount * 4)
   const hasExtraEnergy = customKcal && Number(draft.kcal) !== autoKcal
-  const invalidPortion = !quick && !onlyProtein && !!portionIssue(form)
+  const invalidPortion = !quick && !onlyProtein && !!(portionIssue(form) || aliasIssue(form.aliasText))
   const items: FoodItem[] = quick
-    ? servings.map((s) => foodForLog(calculate(s), s.confirmedLabel))
+    ? servings.map((s) =>
+        foodForLog(calculate(s), s.confirmedLabel, s.confirmedLabel ? s.aliases : undefined),
+      )
     : [
         onlyProtein
           ? {
@@ -1017,7 +1226,6 @@ export function FoodPanel({
           : manualFood(form, entry),
       ]
   const sum = totals(items)
-  const allFoods = useMemo(() => byKind(entries, "food"), [entries])
   const projected = mealPreview(allFoods, when, items, entry?.id)
   const goal = goalsForDay(prefs, when)
   const left = remainingKcal(goal.kcal, projected.kcal)
@@ -1152,7 +1360,7 @@ export function FoodPanel({
                 maxLength={600}
                 placeholder={
                   allFoods.length
-                    ? "试试「跟昨天早餐一样，少一个鸡蛋」"
+                    ? "食物名或别名，也可以输入店名选餐品"
                     : "一个烧麦，一杯大杯星巴克高蛋白馥芮白"
                 }
                 onPaste={(e) => {
@@ -1161,7 +1369,7 @@ export function FoodPanel({
                 onChange={(e) => parse(e.target.value)}
               />
             </label>
-            {!text && !servings.length && (!suggest || recipes.length > 0) && (
+            {!store && !text && !servings.length && (!suggest || recipes.length > 0) && (
               <div className="chips recipe-list">
                 {allFoods.some((f) => f.date === shift(when, -1) && f.meal === type) && (
                   <button className="chip" onClick={() => parse(type + "和昨天一样")}>
@@ -1184,6 +1392,7 @@ export function FoodPanel({
                 ))}
               </div>
             )}
+            {!!query && choices}
             {pending.map((item) => (
               <QuantityReview
                 key={item.phrase + "-" + item.position}
@@ -1195,9 +1404,12 @@ export function FoodPanel({
                 }}
               />
             ))}
-            {!!unknown.length && (
+            {!!unknown.length && !picking && (
               <div className="soft-note warning missing-food">
                 <strong>未计入 · {unknown.join("、")}</strong>
+                {unknown.some((part) => sharedMeal.test(part)) && (
+                  <span>套餐内容因门店而异，请分开写实际吃的单品，比如「巨无霸、中薯、零度可乐」。</span>
+                )}
                 {!pending.length && !fixUnknown && canEstimate(unknown) && (
                   <AskForEstimate missing={unknown} key={unknown.join("|")} />
                 )}
@@ -1247,6 +1459,7 @@ export function FoodPanel({
                 {source && <small>来自{source} · 可逐项调整</small>}
                 {servings.map((s, i) => (
                   <PortionEditor
+                    history={allFoods}
                     item={s}
                     editingLabel={editingLabel === i}
                     editLabel={(v) => {
@@ -1254,7 +1467,7 @@ export function FoodPanel({
                       if (v) fix(false)
                     }}
                     key={i + "-" + s.food.id}
-                    onChange={(next) => changeServings((prev) => prev.map((a, j) => (i === j ? next : a)))}
+                    onChange={(next) => updateServing(i, next)}
                     onRemove={() => {
                       editLabel(-1)
                       changeServings((prev) => prev.filter((_, j) => i !== j))
@@ -1262,7 +1475,7 @@ export function FoodPanel({
                   />
                 ))}
                 <small>
-                  {items.some((i) => i.estimated) ? "份量和配方为估算，可改克数。" : "可直接改份量。"}
+                  {items.some((i) => i.estimated) ? "可调整估算份量。" : "可直接改份量。"}
                   点食物名可按标签修改。
                 </small>
                 {naming ? (
@@ -1310,20 +1523,8 @@ export function FoodPanel({
                 )}
               </div>
             )}
-            {!!search.length && (
-              <div className="stack tight">
-                <small className="subtle">{text ? "匹配食物" : "常用食物"}</small>
-                <div className="chips">
-                  {search.slice(0, 10).map((f) => (
-                    <button className="chip" key={f.name} onClick={() => add(serving(f))}>
-                      <Plus size={14} />
-                      {f.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {!!recent.length && !servings.length && !pending.length && (
+            {!query && choices}
+            {!!recent.length && !servings.length && !pending.length && !picking && !text && (
               <div className="stack tight">
                 <small className="subtle">最近吃过 · 点击复用份量</small>
                 <div className="chips">
@@ -1332,7 +1533,7 @@ export function FoodPanel({
                       className="chip"
                       key={f.name}
                       onClick={() => {
-                        setForm(foodForm(f))
+                        setForm(foodForm({ ...f, aliases: undefined }))
                         setIssue("")
                         changeMode("手动填写")
                       }}
@@ -1344,7 +1545,7 @@ export function FoodPanel({
               </div>
             )}
             <p className="subtle">
-              本机识别，按常见做法估算。包装食品以标签为准。
+              本机估算，具体以营养标签为准。
               <a className="food-sources" href="/food-sources.txt" target="_blank" rel="noreferrer">
                 数据来源
               </a>

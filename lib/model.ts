@@ -111,6 +111,8 @@ const record = z.discriminatedUnion("kind", [
     kind: z.literal("food"),
     // Retain a confirmed label when only this logged serving is edited.
     labelBasis: ingredient.optional(),
+    // Only user-entered aliases belong to the log. Recipes remain portable.
+    aliases: z.array(name.max(24)).max(5).optional(),
     meal: z.enum(mealNames),
   }),
   z.object({
