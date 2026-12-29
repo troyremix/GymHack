@@ -323,9 +323,19 @@
 .calendar button:disabled {
   opacity: 0.35;
 }
-.quick-entry > .text-btn {
+.quick-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.quick-controls > .text-btn {
+  flex: none;
   min-height: 44px;
-  align-self: flex-start;
+  padding-inline: 4px;
+}
+.quick-controls > .btn {
+  flex: 1;
+  overflow-wrap: anywhere;
 }
 .quick-guide {
   display: grid;
@@ -355,10 +365,49 @@
   border-radius: 16px;
   width: 100%;
 }
-.quick-result > strong {
+.quick-summary,
+.quick-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-size: 0.85rem;
   font-weight: 500;
   color: var(--muted);
+}
+.quick-summary .text-btn {
+  margin-block: -11px;
+  font-size: inherit;
+  min-height: 44px;
+}
+.quick-choice {
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+}
+.quick-choice > span {
+  overflow-wrap: anywhere;
+}
+.quick-choice > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.quick-choice button {
+  min-height: 44px;
+  min-width: 64px;
+  padding: 6px 11px;
+  font-size: 0.9rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--pine);
+  background: var(--paper);
+  border: 1px solid #cfdacb;
+  border-radius: 11px;
+}
+.quick-choice button:active {
+  background: #e4eadc;
 }
 .quick-result .line {
   flex-wrap: wrap;
@@ -565,23 +614,35 @@ progress {
     bottom: var(--quick-bottom, 0px);
   }
   .panel-inner:has(.quick-entry) {
-    max-height: calc(var(--quick-height, 100dvh) - env(safe-area-inset-top, 0px) - 18px);
+    max-height: calc(var(--quick-height, 100dvh) - env(safe-area-inset-top, 0px) - 10px);
+  }
+  .panel-actions:has(.quick-controls) {
+    padding-bottom: max(13px, calc(13px + var(--bottom) - var(--quick-bottom, 0px)));
   }
   .panel[data-quick-compact] .panel-head {
-    padding-block: 7px;
+    padding-block: 5px;
   }
   .panel[data-quick-compact] .panel-actions {
-    padding-block: 7px max(7px, calc(var(--bottom) - var(--quick-bottom, 0px)));
+    padding-block: 6px max(6px, calc(var(--bottom) - var(--quick-bottom, 0px)));
+  }
+  .panel[data-quick-compact] .quick-controls .btn {
+    min-height: 44px;
+    padding: 8px 12px;
   }
   .panel[data-quick-compact] .quick-entry {
-    gap: 8px;
+    gap: 6px;
   }
   .panel[data-quick-compact] textarea {
-    height: 50px;
+    height: 44px;
+    min-height: 44px;
+    padding-block: 7px;
   }
   .panel[data-quick-compact] .quick-result {
     gap: 2px;
-    padding: 8px 12px;
+    padding: 5px 12px;
+  }
+  .panel[data-quick-compact] .quick-choice {
+    padding-top: 2px;
   }
   .panel-head {
     padding: 17px 19px 13px;

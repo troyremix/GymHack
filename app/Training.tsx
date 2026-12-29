@@ -13,6 +13,7 @@ import {
   Plus,
   Sun,
   Trophy,
+  Undo2,
 } from "lucide-react"
 import { pretty, shortDate, timeOf, validDay } from "../lib/date"
 import { revisionsByKey } from "../lib/bests"
@@ -572,6 +573,12 @@ export function QuickWorkoutPanel() {
     rest,
   } = useApp()
   const [input, change] = useState("")
+  const [original, remember] = useState<string>()
+  const updateDraft = (text: string, before?: string) => {
+    change(text)
+    remember(before)
+    setError("")
+  }
   const field = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const el = field.current
@@ -583,7 +590,7 @@ export function QuickWorkoutPanel() {
     if (!viewport) return
     const fit = () => {
       const offset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-      panel.toggleAttribute("data-quick-compact", viewport.height < 420)
+      panel.toggleAttribute("data-quick-compact", viewport.height < 460)
       panel.style.setProperty("--quick-height", viewport.height + "px")
       panel.style.setProperty("--quick-bottom", offset + "px")
     }
@@ -704,9 +711,28 @@ export function QuickWorkoutPanel() {
     <Panel
       title="文字快记"
       footer={
-        <Submit disabled={!valid} onClick={submit}>
-          {actionLabel()}
-        </Submit>
+        <div className="quick-controls">
+          {!result.undo && !result.restOnly && !swap && result.items.length <= 1 && (
+            <button
+              className="text-btn"
+              disabled={busy}
+              onClick={() =>
+                open({
+                  kind: "workout",
+                  correctLast: result.edit,
+                  initial: result.items[0] ?? (result.edit && { ...result.edit, sets: 1 }),
+                  initialDate: result.date,
+                })
+              }
+            >
+              <PencilLine size={16} />
+              手动填写
+            </button>
+          )}
+          <Submit disabled={!valid} onClick={submit}>
+            {actionLabel()}
+          </Submit>
+        </div>
       }
     >
       <div className="quick-entry stack">
@@ -720,10 +746,7 @@ export function QuickWorkoutPanel() {
           spellCheck={false}
           autoCapitalize="none"
           maxLength={500}
-          onChange={(e) => {
-            change(e.target.value)
-            setError("")
-          }}
+          onChange={(e) => updateDraft(e.target.value)}
         />
         {!value ? (
           <div className="quick-guide">
@@ -739,11 +762,26 @@ export function QuickWorkoutPanel() {
           </div>
         ) : (
           <div className="quick-result" aria-live="polite" aria-atomic="true">
-            <strong>
-              {swap ? "器械被占 · " : result.edit ? "修改上一组 · " : ""}
-              {shortDate(result.date)}
-              {result.date === today ? " · 今天" : ""}
-            </strong>
+            <div className="quick-summary">
+              <span>
+                {swap ? "器械被占 · " : result.edit ? "修改上一组 · " : ""}
+                {shortDate(result.date)}
+                {result.date === today ? " · 今天" : ""}
+              </span>
+              {original !== undefined ? (
+                <button
+                  type="button"
+                  className="text-btn"
+                  disabled={busy}
+                  onClick={() => updateDraft(original)}
+                >
+                  <Undo2 size={15} />
+                  还原输入
+                </button>
+              ) : !swap && result.items.length > 1 ? (
+                <b>共 {result.items.reduce((sum, w) => sum + w.sets, 0)} 组</b>
+              ) : null}
+            </div>
             {!swap &&
               result.items.map((w, i) => (
                 <div className="line" key={i}>
@@ -760,6 +798,23 @@ export function QuickWorkoutPanel() {
               <p>{swap.name} · 可调整顺序或换一个动作</p>
             ) : (
               <>
+                {result.choice && !invalid && (
+                  <div className="quick-choice" role="group" aria-label={result.choice.hint}>
+                    <span>{result.choice.hint}</span>
+                    <div>
+                      {result.choice.options.map((option) => (
+                        <button
+                          type="button"
+                          key={option.label}
+                          disabled={busy}
+                          onClick={() => updateDraft(option.text, input)}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {(invalid || review) && <p className="subtle">{invalid || review}</p>}
                 {result.restOnly && !review && <p>休息 {result.rest} 秒，不新增训练组。</p>}
               </>
@@ -787,23 +842,6 @@ export function QuickWorkoutPanel() {
               </button>
             )}
           </div>
-        )}
-        {!result.undo && !result.restOnly && !swap && result.items.length <= 1 && (
-          <button
-            className="text-btn"
-            disabled={busy}
-            onClick={() =>
-              open({
-                kind: "workout",
-                correctLast: result.edit,
-                initial: result.items[0],
-                initialDate: result.date,
-              })
-            }
-          >
-            <PencilLine size={16} />
-            手动填写
-          </button>
         )}
       </div>
     </Panel>

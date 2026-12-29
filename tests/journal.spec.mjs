@@ -1762,3 +1762,143 @@ test("health shortcut runs from the tab and waits for a new receipt", async ({ p
   await expect(status).toHaveAttribute("data-phase", "timeout")
   await expect(run).toHaveText("立即同步")
 })
+
+test("quick draft swaps order and fixes a group-only entry without saving or losing rest", async ({
+  page,
+}, info) => {
+  const panel = await quickPreview(page, "卧推 60 8 3")
+  const input = panel.getByLabel("训练内容", { exact: true })
+  const preview = panel.locator(".quick-result")
+  const correction = button(panel, "改为 3 组 × 8 次")
+  await expect(preview).toContainText("60 kg × 8 组 × 3 次")
+  await expect(correction).toBeVisible()
+  await frame(page, info, "quick-order")
+  // A normal click auto-scrolls off-screen controls into view. Check the
+  // initial layout with only the space above the software keyboard available.
+  if (info.project.name !== "desktop") {
+    const available = info.project.name === "compact" ? 272 : 380
+    await page.evaluate((height) => {
+      Object.defineProperty(window.visualViewport, "height", { configurable: true, value: height })
+      window.visualViewport.dispatchEvent(new Event("resize"))
+    }, available)
+    const boxes = await panel.evaluate((el) => {
+      const bounds = (selector) => el.querySelector(selector).getBoundingClientRect().toJSON()
+      return {
+        field: bounds("textarea"),
+        head: bounds(".panel-head"),
+        action: bounds(".quick-choice button"),
+        footer: bounds(".panel-actions"),
+        submit: bounds(".panel-actions .primary"),
+      }
+    })
+    expect(boxes.field.top).toBeGreaterThanOrEqual(boxes.head.bottom - 1)
+    expect(boxes.action.top).toBeGreaterThanOrEqual(boxes.field.bottom)
+    expect(boxes.action.height).toBeGreaterThanOrEqual(44)
+    expect(boxes.action.bottom).toBeLessThanOrEqual(boxes.footer.top + 1)
+    expect(boxes.submit.height).toBeGreaterThanOrEqual(44)
+    expect(boxes.submit.bottom).toBeLessThanOrEqual(available)
+    await page.evaluate(() => {
+      delete window.visualViewport.height
+      window.visualViewport.dispatchEvent(new Event("resize"))
+    })
+  }
+  await correction.click()
+  await expect(input).toHaveValue("卧推 60×3×8")
+  await expect(preview).toContainText("60 kg × 3 组 × 8 次")
+  await expect(page.locator(".workout-row")).toHaveCount(0)
+  await button(panel, "还原输入").click()
+  await expect(input).toHaveValue("卧推 60 8 3")
+  await correction.click()
+  await input.fill("卧推 60kg 8组3次")
+  await expect(preview).toContainText("60 kg × 8 组 × 3 次")
+  await expect(button(panel, "还原输入")).toHaveCount(0)
+  await expect(correction).toHaveCount(0)
+  await input.fill("高位下拉 52.5kg×10组，休息两分钟")
+  await expect(preview).toContainText("52.5 kg × 10 组")
+  await frame(page, info, "quick-groups-only")
+  await button(panel, "改为 1 组 × 10 次").click()
+  await expect(preview).toContainText("52.5 kg × 1 组 × 10 次")
+  await expect(page.locator(".workout-row,.rest-strip")).toHaveCount(0)
+  await frame(page, info, "quick-adjusted")
+  await confirmQuick(page)
+  await expect(page.locator(".workout-row")).toContainText("1 组 · 最近一组 10 次")
+  await expect(page.locator(".volume-tag")).toHaveText("525 kg")
+  await expect(page.locator(".rest-strip")).toContainText(/02:00|01:5/)
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+})
+
+test("quick draft separates mixed loads and different counts, rejects partial writes, and undoes the batch", async ({
+  page,
+}, info) => {
+  const panel = await quickPreview(page, "卧推 60kg×8，65×7")
+  const preview = panel.locator(".quick-result")
+  const input = panel.getByLabel("训练内容", { exact: true })
+  await expect(preview).toContainText("共 2 组")
+  await expect(preview.locator(".line")).toHaveCount(2)
+  await expect(preview).toContainText("60 kg × 1 组 × 8 次")
+  await expect(preview).toContainText("65 kg × 1 组 × 7 次")
+  await frame(page, info, "quick-mixed")
+  for (const invalid of [
+    "卧推 60kg×8，65×7.5",
+    "卧推 60×8，65×7-9",
+    "卧推 60×8，65×",
+    "卧推 60 8 8 7",
+    "卧推60公斤4组 8/8/7",
+  ]) {
+    await input.fill(invalid)
+    await expect(button(panel, "确认记录")).toBeDisabled()
+    await expect(preview.locator(".line")).toHaveCount(0)
+    await expect(preview.locator(".quick-choice")).toHaveCount(0)
+  }
+  await expect(page.locator(".workout-row")).toHaveCount(0)
+  await input.fill("卧推60kg 8/8/7")
+  await expect(preview).toContainText("共 3 组")
+  await expect(preview.locator(".line")).toHaveCount(3)
+  await frame(page, info, "quick-counts")
+  await confirmQuick(page)
+  await expect(page.locator(".workout-row")).toContainText("3 组 · 最近一组 7 次")
+  await expect(page.locator(".volume-tag")).toHaveText("1380 kg")
+  await expect(page.locator(".rest-strip")).toHaveCount(0)
+  await button(page, "撤销").click()
+  await expect(page.locator(".workout-row")).toHaveCount(0)
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+})
+
+test("quick draft asks for the missing unit, edits only the last set and keeps follow-ups separate", async ({
+  page,
+}, info) => {
+  await recordQuick(page, "卧推 60×3×8")
+  const panel = await quickPreview(page, "上一组改成7")
+  const preview = panel.locator(".quick-result")
+  await expect(button(panel, "修改上一组")).toBeDisabled()
+  await expect(button(panel, "7 次")).toBeVisible()
+  await expect(button(panel, "7 kg")).toBeVisible()
+  await frame(page, info, "quick-choose-unit")
+  await button(panel, "7 kg").click()
+  await expect(preview).toContainText("7 kg × 1 组 × 8 次")
+  await button(panel, "还原输入").click()
+  await button(panel, "7 次").click()
+  await expect(preview).toContainText("60 kg × 1 组 × 7 次")
+  await expect(preview).toContainText("只修改最后一组")
+  await expect(page.locator(".volume-tag")).toHaveText("1440 kg")
+  await confirmQuick(page, "修改上一组")
+  await expect(page.locator(".workout-row")).toContainText("3 组 · 最近一组 7 次")
+  await expect(page.locator(".volume-tag")).toHaveText("1380 kg")
+  await expect(page.locator(".rest-strip")).toHaveCount(0)
+  await quickPreview(page, "上一组重量改成62.5")
+  await expect(preview).toContainText("62.5 kg × 1 组 × 7 次")
+  await button(panel, "关闭").click()
+  await quickPreview(page, "6")
+  await expect(button(panel, "确认记录")).toBeDisabled()
+  await button(panel, "6 次").click()
+  await expect(preview).toContainText("60 kg × 1 组 × 6 次")
+  await confirmQuick(page)
+  await expect(page.locator(".workout-row")).toContainText("4 组 · 最近一组 6 次")
+  await expect(page.locator(".rest-strip")).toBeVisible()
+  await quickPreview(page, "60 8，65 7")
+  await expect(preview).toContainText("共 2 组")
+  await expect(preview.locator(".line").last()).toContainText("卧推")
+  await expect(preview.locator(".line").last()).toContainText("65 kg × 1 组 × 7 次")
+  await button(panel, "关闭").click()
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+})
