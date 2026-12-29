@@ -168,7 +168,7 @@ export async function submitShortcut(request: Request, db: D1Database) {
     } catch {
       return receipt(400)
     }
-    const batch = parseShortcut(body, when)
+    const batch = parseShortcut(body, when, phone.timezone)
     if (!batch) return receipt(422)
     if (await applySubmission(db, phone.owner, hash, when.today, batch)) {
       return receipt(batch.rows.length ? 200 : 422)

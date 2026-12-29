@@ -41,7 +41,10 @@ export function followWeight(
   if (latest.value === prefs.profile.weight) return { action: "same" }
   // A misconfigured weight unit or a large jump merits review. Retain the
   // measurement and keep the current targets unchanged.
-  if (Math.abs(latest.value - prefs.profile.weight) > prefs.profile.weight * 0.1) return { action: "review" }
+  // The 10% boundary is inclusive. For example, 71.61 - 65.1 is a few
+  // ulps above 6.51 in binary floating point.
+  if (Math.abs(latest.value - prefs.profile.weight) > prefs.profile.weight * 0.1 + 1e-9)
+    return { action: "review" }
   const estimate = estimateTargets({ ...prefs.profile, weight: latest.value })
   if (!estimate.ok) return { action: "review" }
   return {

@@ -19,6 +19,7 @@ import { ErrorMsg, Panel, useApp } from "./shared"
 type Status = {
   paired: boolean
   timezone?: string
+  linked?: number
   last?: number | null
   imported?: number | null
   skipped?: number | null
@@ -145,7 +146,10 @@ function Setup({ paired, active, secret }: { paired: boolean; active: boolean; s
             </section>
           ))}
         </div>
-        <p>每个开始日期都用自定格式。若变量无法直接改格式，先加「格式化日期」，再选其输出。</p>
+        <p>
+          开始日期可选 ISO
+          8601（包括时间和时区），或用下方自定格式。若变量无法改格式，先加「格式化日期」，再选其输出。
+        </p>
         <CopyField value={fmt} />
         <p>如用磅，另加 bodyMassUnit 并填 lb。缺少某项时可省略该组字段。请勿用当前日期代替测量日期。</p>
       </details>
@@ -182,6 +186,7 @@ export function ShortcutPanel() {
   const [error, setError] = useState("")
   const [confirm, setConfirm] = useState<"POST" | "DELETE">()
   const pending = useRef(false)
+  const generation = useRef<number | undefined>(undefined)
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const update = useCallback(
     async (method: "GET" | "POST" | "DELETE" = "GET") => {
@@ -204,7 +209,15 @@ export function ShortcutPanel() {
         const { key, ...current } = (await response.json()) as Status & { key?: string }
         if (typeof current.paired !== "boolean" || (method === "POST" && !key)) throw Error()
         setStatus(current)
-        if (method === "POST" || !current.paired) setSecret(key ?? "")
+        if (
+          method === "POST" ||
+          !current.paired ||
+          current.imported ||
+          current.skipped ||
+          generation.current !== current.linked
+        )
+          setSecret(key ?? "")
+        generation.current = current.linked
         if (current.last) syncNow()
       } catch {
         setError(
@@ -292,7 +305,7 @@ export function ShortcutPanel() {
             <button className="shortcut-goals" onClick={() => open({ kind: "prefs", calculate: true })}>
               <Scale size={19} />
               <span>
-                {linked ? "按体重更新营养目标" : "设置营养目标联动"}
+                {linked ? "按体重更新营养目标" : "设置营养目标"}
                 <small>
                   {linked
                     ? prefs.profile!.weight + " kg · " + prefs.kcal + " 千卡 · 蛋白质 " + prefs.protein + " g"
@@ -319,8 +332,8 @@ export function ShortcutPanel() {
         )}
         {paired && secret && (
           <div className="secret-box">
-            <CopyField key={secret} secret value={secret} title="配对密钥" />
-            <p className="subtle">仅本次可复制，请粘贴到快捷指令的标头。勿分享已配对的指令。</p>
+            <CopyField key={status?.linked} secret value={secret} title="配对密钥" />
+            <p className="subtle">请复制到快捷指令的标头。关闭此页后密钥不再显示，请勿分享已配对的指令。</p>
           </div>
         )}
         <Setup paired={paired} active={received} secret={secret} />

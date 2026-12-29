@@ -22,7 +22,23 @@ export function localClock(zone: string, now = new Date()) {
   }
 }
 
-export function sampleStamp(raw: string) {
+export function sampleStamp(raw: string, zone?: string) {
+  // Shortcuts also offers ISO 8601 in the date variable's format menu.
+  // An explicit offset denotes an instant, converted to the journal's zone.
+  const iso = raw
+    .normalize("NFKC")
+    .trim()
+    .match(
+      /^(\d{4}-\d\d-\d\d)T((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)(?:\.\d{1,9})?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/i,
+    )
+  if (iso) {
+    if (!zone || !validDay(iso[1])) return
+    const moment = new Date(iso[1] + "T" + iso[2] + iso[3].toUpperCase())
+    if (!Number.isFinite(moment.getTime())) return
+    const { today: date, time } = localClock(zone, moment)
+    if (date < "2000-01-01") return
+    return { date, time }
+  }
   const m = raw
     .normalize("NFKC")
     .trim()
@@ -95,7 +111,11 @@ const scalar = (v: unknown) => (typeof v === "number" || typeof v === "string" ?
 export type ShortcutBatch = { rows: Health[]; invalid: number }
 // A daily sample is never dated using the arrival time. VO2 max in particular
 // may have been measured days or weeks earlier than the other two values.
-export function parseShortcut(body: unknown, when: ReturnType<typeof localClock>): ShortcutBatch | null {
+export function parseShortcut(
+  body: unknown,
+  when: ReturnType<typeof localClock>,
+  zone?: string,
+): ShortcutBatch | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null
   const obj = body as Record<string, unknown>
   if (
@@ -120,7 +140,7 @@ export function parseShortcut(body: unknown, when: ReturnType<typeof localClock>
     }
     const unit = grouped ? parts[1].trim() : scalar(obj[k + "Unit"])
     const value = sampleValue(metric, parts[0], unit)
-    const stamp = sampleStamp(grouped ? parts[2] : scalar(obj[k + "Date"]))
+    const stamp = sampleStamp(grouped ? parts[2] : scalar(obj[k + "Date"]), zone)
     if (
       value === undefined ||
       !stamp ||

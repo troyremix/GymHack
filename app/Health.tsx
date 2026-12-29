@@ -144,8 +144,10 @@ function HealthGraph({ data, metric }: { data: Health[]; metric: Metric }) {
   )
 }
 export function HealthPage() {
-  const { open, entries, today } = useApp()
+  const { open, entries, today, prefs } = useApp()
   const rows = useMemo(() => byKind(entries, "health"), [entries])
+  const weight = useMemo(() => newestWeight(rows, today), [rows, today])
+  const needsReview = weight && followWeight(prefs, [weight], today).action === "review"
   const [selected, setKey] = useState<Metric | null>(null)
   const key = selected ?? metricKeys.find((k) => rows.some((r) => r.metric === k)) ?? "vo2"
   const [period, setPeriod] = useState<"近30天" | "近90天" | "全部">("全部")
@@ -171,6 +173,19 @@ export function HealthPage() {
           </button>
         }
       />
+      {needsReview && (
+        <button
+          className="review-weight"
+          onClick={() => open({ kind: "healthManual", metric: "bodyMass", entry: weight })}
+        >
+          <Scale size={21} />
+          <span>
+            <strong>请核对体重 · {weight.value} kg</strong>
+            测量变化较大或超出估算范围，已保留原营养目标。
+          </span>
+          <ChevronRight size={16} />
+        </button>
+      )}
       <div className="health-grid">
         <div className="metric-select">
           {metricKeys.map((m) => {

@@ -62,14 +62,12 @@ test("partial samples work, unknown inputs, undated VO2, future readings and inc
   for (const v of [
     null,
     [],
-    {},
     true,
     { rhr: 42, photo: "x" },
     { bodyMass: [72] },
     { rhr: "1".repeat(161) },
     { weight: 20, bodyMass: 20 },
   ]) {
-    if (v && !Object.keys(v).length && typeof v === "object" && !Array.isArray(v)) continue
     assert.equal(parse(v), null)
   }
   for (const v of [
@@ -82,6 +80,7 @@ test("partial samples work, unknown inputs, undated VO2, future readings and inc
     "601|kg|" + today,
   ])
     assert.equal(parse({ bodyMass: v })?.invalid, 1)
+  assert.deepEqual(parse({}), { rows: [], invalid: 0 })
   assert.deepEqual(parse({ bodyMass: "", rhr: null, vo2: "" }), { rows: [], invalid: 0 })
 })
 test("only newer automatic samples may replace the same day's automatic reading", () => {
@@ -134,4 +133,35 @@ test("manual, paused, stale, implausible, unsafe and unchanged weights preserve 
     "review",
   )
   assert.equal(followWeight(prefs, [makeHealth(today, "rhr", 56, "手动")], today).action, "none")
+})
+
+test("a 10% weight boundary works for decimals without rounding an excessive change down", () => {
+  const base = { ...prefs, profile: { ...profile, weight: 65.1 } }
+  assert.equal(followWeight(base, [sample(71.61)], today).action, "updated")
+  assert.equal(followWeight(base, [sample(71.62)], today).action, "review")
+})
+
+test("the built-in Shortcuts ISO date option respects offsets before checking future and calendar days", () => {
+  const s = parseShortcut(
+    {
+      weight: 72,
+      weightDate: "2026-12-26T16:59:01.321Z",
+      vo2: 43,
+      vo2Date: "2026-12-26T23:22:18-04:00",
+      rhr: 64,
+      rhrDate: "2026-12-27T14:00:00+0200",
+    },
+    { today, time },
+    "Asia/Shanghai",
+  )
+  assert.equal(s?.invalid, 1)
+  assert.deepEqual(
+    s?.rows.map((r) => [r.metric, r.date, r.sampleTime]),
+    [
+      ["vo2", today, "11:22:18"],
+      ["bodyMass", today, "00:59:01"],
+    ],
+  )
+  assert.equal(sampleStamp("2026-02-30T12:00:00Z", "UTC"), undefined)
+  assert.equal(sampleStamp("2026-03-08T07:00:00Z", "America/New_York")?.time, "03:00:00")
 })
