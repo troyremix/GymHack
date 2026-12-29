@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { parsePlan, samplePlan, dayForDate, progress, exerciseLine, prescription } from "../lib/plan"
+import { parsePlan, planText, reusePlanIds, samplePlan, dayForDate, progress, exerciseLine, prescription } from "../lib/plan"
 import { makeWorkout } from "../lib/model"
 import { parseWorkout } from "../lib/voice"
 
@@ -62,4 +62,27 @@ test("single-line plans, set matching and capped progress",()=>{
 test("unknown text can't create phantom workouts",()=>{
   assert.equal(parsePlan("今天感觉很好，明天休息。").days.length,0)
   assert.equal(parsePlan("周一 卧推4×8\n周三 深蹲 5 组 × 5次").days.length,2)
+})
+test("common table labels, inline day subtitles and per-hand equipment",()=>{
+  const t=parsePlan("| 训练日 | 动作 | 组数 | 次数 |\n| Day 1 - Push |卧推|4|8|\n|Day 1 - Push|上斜推胸|3|10|")
+  assert.equal(t.days.length,1)
+  assert.equal(t.days[0].exercises.length,2)
+  const {days}=parsePlan("周一：胸部：卧推4×8，哑铃飞鸟 3×12\n周三：腿\n深蹲 重量：80kg × 4 × 6-8，休息90s")
+  assert.equal(days[0].title,"周一 · 胸部")
+  assert.equal(days[0].exercises[0].name,"卧推")
+  assert.equal(days[1].exercises[0].name,"深蹲")
+  assert.equal(days[1].exercises[0].load,80)
+  const p=parsePlan("胸背\n卧推 3x8\n肩腿\n上斜哑铃卧推 3*8~12 @20kg/手")
+  assert.equal(p.days.length,2)
+  assert.equal(p.days[1].exercises[0].note,"单手重量")
+  assert.equal(parsePlan("A：上肢日\n杠铃卧推4*8\nB：下肢日\n深蹲4*10").days.length,2)
+})
+test("editing a plan retains set progress even for duplicate movements",()=>{
+  const {days}=parsePlan("## 肩袖稳定性\n侧平举 3×6\n侧平举 3×12\n## 下肢\n深蹲 5×5")
+  const update=parsePlan(planText(days).replace("3组 × 12","4组 × 10"))
+  const saved=reusePlanIds(update.days,days)
+  assert.deepEqual(saved.map(d=>d.id),days.map(d=>d.id))
+  assert.deepEqual(saved[0].exercises.map(e=>e.id),days[0].exercises.map(e=>e.id))
+  assert.equal(saved[0].exercises[1].sets,4)
+  assert.equal(saved[0].exercises[1].reps,"10")
 })

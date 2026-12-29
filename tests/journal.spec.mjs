@@ -33,7 +33,9 @@ test.beforeEach(async({page})=>{
   const errors=[]
   page.on("pageerror",e=>errors.push(e.message.slice(0,220)))
   page.on("console",m=>{if(m.type()==="error")console.warn(m.text().slice(0,220))})
-  await page.route("**/*",async r=>{
+  // WebKit also routes blob: resource requests, which must be decoded
+  // by the browser itself. Intercept only network requests.
+  await page.route(/^https?:\/\//,async r=>{
     const req=r.request(),url=new URL(req.url())
     if(url.origin!==origin)return r.abort()
     if(url.pathname==="/"||url.pathname.startsWith("/api/")){
@@ -48,6 +50,7 @@ test.beforeEach(async({page})=>{
     const path=resolve(assets,"."+url.pathname)
     if(!path.startsWith(assets+sep))return r.abort()
     const body=await readFile(path).catch(()=>null)
+    if(!body)console.warn("Missing test asset",url.pathname.slice(0,100))
     return body?r.fulfill({body,contentType:mime[extname(path)]||"application/octet-stream"}):r.fulfill({status:404})
   })
   await page.goto(origin)
@@ -86,6 +89,7 @@ test("personal training, speech, meals and progress",async({page},info)=>{
   await expect(dialog(page)).toHaveCount(0)
   await button(page,"打卡肌酸").click()
   await expect(button(page,"取消打卡肌酸")).toBeVisible()
+  await button(page,"收起提示").click()
   await page.evaluate(()=>window.scrollTo(0,0))
   await frame(page,info,"recorded")
   await page.reload()
@@ -97,11 +101,13 @@ test("personal training, speech, meals and progress",async({page},info)=>{
   await page.getByLabel("训练计划文本").fill("Day 1 - 上肢训练\n卧推 4组×8次\n哑铃划船 3×10\nDay 2 - 腿部\n深蹲 4×6")
   await dialog(page).getByRole("button",{name:/保存训练计划/}).click()
   await expect(page.getByText("3 / 7 组")).toBeVisible()
+  await button(page,"收起提示").click()
   await frame(page,info,"plan")
   await button(page,"卧推 记一组").click()
   await expect(page.getByLabel("重量",{exact:true})).toHaveValue("80")
   await button(page,"保存训练").click()
   await expect(page.getByText("4 / 7 组")).toBeVisible()
+  await button(page,"收起提示").click()
   await openTab(page,"饮食")
   await frame(page,info,"nutrition")
   await openTab(page,"健康")
@@ -111,6 +117,7 @@ test("personal training, speech, meals and progress",async({page},info)=>{
   await page.getByLabel("粘贴健康数据").fill("2026-04-01 静息心率 62 VO2 Max 42.3\n2026-04-02 静息心率 57 VO2 Max 42.6\n2026-04-03 静息心率 60 VO2 Max 42.4")
   await dialog(page).getByRole("button",{name:/确认导入 6 条/}).click()
   await expect(page.getByText("42.4",{exact:true}).first()).toBeVisible()
+  await button(page,"收起提示").click()
   await frame(page,info,"health")
   await openTab(page,"相册")
   await frame(page,info,"album")
@@ -118,6 +125,8 @@ test("personal training, speech, meals and progress",async({page},info)=>{
   const jpeg=await sharp({create:{width:96,height:160,channels:3,background:"#51554e"}}).jpeg().toBuffer()
   const files=["a","b"].map(s=>({name:s+".jpg",mimeType:"image/jpeg",buffer:jpeg}))
   await page.getByLabel("选取相册图片").setInputFiles(files)
+  await expect(dialog(page).locator(".photo-previews img")).toHaveCount(2)
+  await frame(page,info,"previews")
   await dialog(page).getByRole("button",{name:/保存照片/}).click()
   await expect(page.getByText("已同步",{exact:true})).toBeAttached()
   await button(page,"照片对比").click()

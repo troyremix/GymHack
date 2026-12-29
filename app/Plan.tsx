@@ -4,15 +4,12 @@ import {
   Check,ChevronDown,ClipboardPaste, ClipboardList, FileText,
   Mic, Plus, BookOpen, CircleCheck, CalendarDays,
 } from "lucide-react"
-import { base,byKind, type Exercise,type PlanDay, type SetInput } from "../lib/model"
-import { parsePlan, samplePlan, progress, prescription, repCount } from "../lib/plan"
+import { base,byKind, type Exercise, type SetInput } from "../lib/model"
+import { parsePlan, planText, reusePlanIds, samplePlan, progress, prescription, repCount } from "../lib/plan"
 import { guideFor,similar } from "../lib/exercises"
 import { shortDate } from "../lib/date"
 import { Panel, PageHeading, DateCaption, ProgressLine, Submit, DeleteButton, useApp, ErrorMsg } from "./shared"
 
-function saveText(days:PlanDay[]){
-  return days.map(d=>[d.title,d.note,...d.exercises.map(x=>`${x.name} ${x.load!==null?x.load+"kg ":""}${x.sets}组${x.reps?" × "+x.reps:""}${x.note?"，"+x.note:""}`)].filter(Boolean).join("\n")).join("\n\n")
-}
 export function PlanImport(){
   const {save,close,days,go,setError,entries,remove}=useApp()
   const [input,change]=useState("")
@@ -23,7 +20,7 @@ export function PlanImport(){
   const old=byKind(entries,"plan")[0]
   const onSave=async()=>{
     if(tooMuch||!count)return
-    const patch={entry:{...base(undefined,"plan"),kind:"plan" as const,days:parsed.days}}
+    const patch={entry:{...base(undefined,"plan"),kind:"plan" as const,days:reusePlanIds(parsed.days,days)}}
     if(await save([patch],`已导入 ${parsed.days.length} 天 · ${count} 个动作`,true)){close();go("plan")}
   }
   const paste=async()=>{
@@ -42,7 +39,7 @@ export function PlanImport(){
         value={input} placeholder={"周一 · 上肢\n杠铃卧推 4 × 8，休息 90 秒\n哑铃划船 3 组，每组 10 次\n\n周三 · 下肢\n深蹲 5 × 5"} onChange={e=>{change(e.target.value);setIssue("");setError("")}}/>
       <div className="split">
         <button className="text-btn" onClick={paste}><ClipboardPaste size={18}/>粘贴</button>
-        {days.length>0&&<button className="text-btn" onClick={()=>change(saveText(days))}>编辑现有计划</button>}
+        {days.length>0&&<button className="text-btn" onClick={()=>change(planText(days))}>编辑现有计划</button>}
         <button className="text-btn" onClick={()=>{change(samplePlan);setIssue("")}}>填入示例</button>
       </div>
       <ErrorMsg message={issue||(tooMuch?"计划太长，请减少训练日或动作数量":"")}/>

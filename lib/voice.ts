@@ -1,7 +1,7 @@
 import { canonical, exerciseNames, guideFor } from "./exercises"
 import { kilograms, numbers } from "./numerals"
 import { dayKey, pretty, shift } from "./date"
-import type { SetInput, Workout } from "./model"
+import { makeWorkout, type SetInput, type Workout } from "./model"
 
 export type SpeechResult = {date:string;items:SetInput[];review:string}
 const loadPattern = /(\d+(?:\.\d+)?)\s*(公斤|千克|kg[s]?|kilograms?|kilos?|磅|lbs?|pounds?|斤)/gi
@@ -26,9 +26,19 @@ export function groupSets(workouts:Workout[]){
   return [...groups.values()]
 }
 
+// IndexedDB orders equal timestamps by UUID. Break ties so "再来一组"
+// refers to the final set spoken, including when several were logged together.
+export function workoutsFromSpeech(parsed:SpeechResult,now=Date.now()){
+  return parsed.items.map((item,index)=>({
+    ...makeWorkout(item,parsed.date),created:now-(parsed.items.length-1-index)
+  }))
+}
+
 function spokenNumbers(s:string){
   return numbers(s).toLowerCase()
+    .replace(/(?:组间|休息|间歇|rest)\s*(?:休息)?\s*\d+\s*分(?:钟)?\s*(?:半(?:钟)?|\d+\s*秒钟?)/gi," ")
     .replace(/(?:组间|休息|间歇|rest)\s*(?:休息)?\s*\d+(?:\.\d+)?\s*(?:秒钟?|分钟?|seconds?|mins?|minutes?)/gi," ")
+    .replace(/1组\s*(?:做了?|是|有)?\s*(\d+\s*(?:个|下|次))\s*[,，]?\s*(?:共|总共|做了?|共做了?|总共做了?)?\s*(?=\d+\s*组)/g,"$1 ")
     .replace(/(\d+)\s*(?:个|次|下)(?:为|算)?\s*1组(?:\s*[,，]?\s*(?:共|总共|做了?|做)?\s*)?(?=\d+组)/g,"$1次 ")
     .replace(/(\d+)\s*(?:组|sets?)\s*(?:每组|一组|每组做|of|乘以|乘|×|✕|\*|✖|by|x)?\s*(\d+)(?![\d.]|[ \t]*(?:公斤|千克|kg|斤|磅|lb|秒|分|个|次|下|rep|组|second|min))/gi,"$1组 $2次 ")
     .replace(/(?<=\d)[,，](?=\d{3}(?:\D|$))/g,"")
@@ -36,7 +46,7 @@ function spokenNumbers(s:string){
     .replace(/(公斤|千克|kg|磅|lb|斤|组|次|个|下)\s*(乘以|乘|×|✕|\*|✖|by|x)\s*(?=\d)/gi,"$1 ")
     .replace(/(做|来|完成|练|推|拉)了?/g," ")
     .replace(/(每组|1组)\s*(?:是|为)?\s*(?=\d+(?:个|次|下|秒|遍))/,m=>m.includes("每")?" ":m)
-    .replace(/(?:第|最后|最后第)\s*\d+\s*组/g,"，")
+    .replace(/(?:第|最后|最后第|下|接下来)\s*\d+\s*组/g,"，")
     .replace(/(\d+)\s*(?:公金|公斤重|k g|公斤的)/g,"$1kg")
     .replace(/(\d+)\s*(?:一组|1组)\s*(?:共|总共|一共|1共)?\s*(\d+)\s*组/g,"$2组 $1次")
     .trim()
@@ -49,7 +59,7 @@ function parseSegment(name:string,raw:string,inherited:number|null):Segment {
   const loads=[...text.matchAll(loadPattern)]
   let kg:number|null=loads.length?kilograms(+loads[0][1],loads[0][2]):null
   if(loads.length>1)reason="有多个重量，请确认每组"
-  if(/(?:两边|2边|每边|单边|每侧|单侧|加片|每只|单手各)/.test(text))reason="请确认记录的是单侧还是总重量"
+  if(/(?:两边|2边|每边|单边|每侧|单侧|加片|每只|单手|每手|每一侧)/.test(text))reason="请确认记录的是单侧还是总重量"
   text=text.replace(loadPattern," ").replace(/(^|\s|[^\d])1共/g,"$1共")
   const x=text.match(/(\d+(?:\.\d+)?)x(\d+)(?:x(\d+))?\s*(个|下|次|秒|分钟|rep[s]?)?/)
   let unit:SetInput["unit"]="次",sets=1,reps:number|null=null
@@ -129,10 +139,11 @@ export function parseWorkout(raw:string,chosen=dayKey(),last?:SetInput,now=dayKe
   const date=/前天/.test(input)?shift(now,-2):/昨天|昨日|yesterday/i.test(input)?shift(now,-1):/今天|今日|today/i.test(input)?now:chosen
   const stripped=input.replace(/前天|昨天|昨日|今天|今日|yesterday|today|刚才|刚刚|一共|记一下|记录一下|帮我记一下|帮我记录一下|记一笔|这是一次/gi," ")
   if(!stripped.trim())return {date,items:[],review:"说出动作和重量，例如「卧推 80 公斤，3 组，每组 8 次」"}
-  if(last && /^(?:再来|再做|又做|继续|加)(?:一|1)组[。!！. ]*$/.test(stripped.trim())){
-    return {date,items:[{name:last.name,sets:1,kg:last.kg,reps:last.reps,unit:last.unit,planItem:last.planItem}],review:""}
+  const repeat=numbers(stripped.trim()).match(/^(?:再来|再做了?|又做了?|继续|再加|加|再记|同样的?)\s*(\d+)\s*组[。!！. ]*$/)
+  if(last && repeat && +repeat[1]>0 && +repeat[1]<=10 && chosen===date){
+    return {date,items:[{name:last.name,sets:Number(repeat[1]),kg:last.kg,reps:last.reps,unit:last.unit,planItem:last.planItem}],review:""}
   }
-  let review=/(?:不要|别记|删除|取消|没做|目标|计划|明天|打算|上周|上星期|周[一二三四五六日天]|\d+月\d+日|[?？]|(?:跑步|慢跑).*(?:公里|km)|\d+\s*[-至~到]\s*\d+)/i.test(input)?"请先核对动作、日期和重量":""
+  let review=/(?:不要|别记|删除|取消|没(?:有)?(?:做|练|推|完成|过|拉|举|成功|起来|蹲)|未(?:完成|成功)|失败|不算|不对|不是|说错|改成|不记|目标|计划|明天|打算|上周|上星期|(?:星期|礼拜|周)[一二三四五六日天]|\d+月\d+日|[?？]|(?:跑步|慢跑).*(?:公里|km)|\d+\s*[-至~到]\s*\d+)/i.test(input)?"请先核对动作、日期和重量":""
   const matches=[...stripped.matchAll(exerciseNames())]
   const parts:{name:string,content:string}[]=[]
   if(matches.length){
@@ -159,12 +170,28 @@ export function parseWorkout(raw:string,chosen=dayKey(),last?:SetInput,now=dayKe
   for(const part of parts){
     let inherited:number|null=null
     const content=spokenNumbers(part.content)
-    for(const line of splitLoads(content)){
+    const lines=splitLoads(content)
+    const group:SetInput[]=[]
+    for(const line of lines){
       const result=parseSegment(part.name,line,inherited)
       inherited=result.set.kg
-      items.push(result.set)
+      group.push(result.set)
       review=review||result.reason
     }
+    if(group.length>1){
+      const rawNumbers=numbers(part.content)
+      const first=group[0]
+      const totalBeforeLoad=/\d+\s*组/.test(content.slice(0,content.search(loadPattern)))
+      if(/最后\s*1\s*组/.test(rawNumbers) && group.length===2 && first.sets>1 && group[1].sets===1){
+        first.sets--
+      }else if(totalBeforeLoad && /分别/.test(rawNumbers) && first.sets===group.length && group.slice(1).every(w=>w.sets===1)){
+        first.sets=1
+        if(/每组/.test(rawNumbers))for(const w of group)w.reps??=first.reps
+      }else if((totalBeforeLoad && first.sets>1)||/分别|共\s*\d+\s*组|最后\s*\d+\s*组/.test(rawNumbers)){
+        review=review||"这里可能包含总组数，请核对每个重量的组数"
+      }
+    }
+    items.push(...group)
   }
   if(items.length>20)review="这段内容较长，建议拆开记录"
   return {date,items,review}

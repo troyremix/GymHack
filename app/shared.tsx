@@ -9,7 +9,7 @@ import { dayKey, shortDate, weekName } from "../lib/date"
 export type Tab="today"|"plan"|"food"|"photos"|"health"
 export type Sheet=
   | {kind:"voice"}
-  | {kind:"workout";initial?:SetInput;entry?:Workout;draft?:string;dayId?:string}
+  | {kind:"workout";initial?:SetInput;entry?:Workout;draft?:string;dayId?:string;initialDate?:string}
   | {kind:"planImport"}
   | {kind:"food";meal?:Food["meal"];initial?:FoodItem;entry?:Food;protein?:boolean}
   | {kind:"prefs";reminders?:boolean}

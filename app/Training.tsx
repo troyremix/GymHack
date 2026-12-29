@@ -4,7 +4,7 @@ import { Camera, ChevronDown, ChevronRight, ClipboardPaste, Dumbbell, History, L
 import { pretty,shortDate,timeOf,validDay } from "../lib/date"
 import { guideFor,guides,similar } from "../lib/exercises"
 import { byKind,makeWorkout,type SetInput,type Workout,type Entry,units } from "../lib/model"
-import { parseWorkout,formatSet,groupSets } from "../lib/voice"
+import { parseWorkout,formatSet,groupSets,workoutsFromSpeech } from "../lib/voice"
 import { progress,  } from "../lib/plan"
 import { Panel,DateField,DeleteButton,ErrorMsg,Numeric,SectionTitle,Submit,Tabs,useApp } from "./shared"
 import { NutritionCard,Supplements } from "./Nutrition"
@@ -97,7 +97,7 @@ function validation(set:SetInput){
   if(set.reps!==null&&(!Number.isInteger(set.reps)||set.reps<1||set.reps>86400))return "请检查次数或时长"
   return ""
 }
-export function WorkoutPanel({entry,initial,draft,dayId}:{entry?:Workout;initial?:SetInput;draft?:string;dayId?:string}){
+export function WorkoutPanel({entry,initial,draft,dayId,initialDate}:{entry?:Workout;initial?:SetInput;draft?:string;dayId?:string;initialDate?:string}){
   const {save,close,entries,date,remove,setDate,today}=useApp()
   const chosen=entry||initial||blank
   const [name,setName]=useState(chosen.name||draft||"")
@@ -105,7 +105,7 @@ export function WorkoutPanel({entry,initial,draft,dayId}:{entry?:Workout;initial
   const [sets,setsSet]=useState(String(chosen.sets))
   const [reps,repsSet]=useState(chosen.reps?.toString()||"")
   const [unit,setUnit]=useState(chosen.unit)
-  const [when,setWhen]=useState(entry?.date||date)
+  const [when,setWhen]=useState(entry?.date||initialDate||date)
   const [manualError,err]=useState("")
   const [searching,setSearching]=useState(!chosen.name)
   const workouts=useMemo(()=>byKind(entries,"workout"),[entries])
@@ -169,7 +169,7 @@ export function VoicePanel(){
   const saveText=async(value:string)=>{
     const parsed=parseWorkout(value,date,last,today)
     if(!parsed.items.length||parsed.items.some(w=>validation(w))){setError("请核对动作、重量和组次");return}
-    const items=parsed.items.map(i=>({entry:makeWorkout(i,parsed.date)}))
+    const items=workoutsFromSpeech(parsed).map(entry=>({entry}))
     const message=items.length===1?`${items[0].entry.name} · ${formatSet(items[0].entry)}`:`${shortDate(parsed.date)} 已记录 ${items.length} 条训练`
     if(await save(items,message,true)){setDate(parsed.date);close()}
     else setRetry(true)
@@ -191,14 +191,14 @@ export function VoicePanel(){
         <strong>{state.status==="processing"?"正在识别…":active?"正在听，直接说出这一组":fallback?"使用键盘听写，或点击重试":"核对这次记录"}</strong>
         <p>{state.reason||"例如「深蹲 100 公斤，5 组，每组 5 次」"}</p>
       </div>
-      <textarea rows={2} value={input} readOnly={active} placeholder={active?"说完后会自动记录…":"输入，或点系统键盘上的麦克风听写"} aria-label="训练口述" onChange={e=>{change(e.target.value);setError("")}} maxLength={500}/>
+      <textarea rows={result.items.length>1?3:2} value={input} readOnly={active} placeholder={active?"说完后会自动记录…":"输入，或点系统键盘上的麦克风听写"} aria-label="训练口述" onChange={e=>{change(e.target.value);setError("")}} maxLength={500}/>
       {input&&!active&&<div className="speech-result">
         <strong>{shortDate(result.date)}{result.date===today?" · 今天":""}</strong>
         {result.items.map((w,i)=><div className="line" key={i}><b>{w.name}</b><span>{formatSet(w)}</span></div>)}
-        {result.review&&<p className="subtle">{result.review}</p>}
+        {result.review&&<p className="subtle">{result.review}。可直接修改上方文字。</p>}
       </div>}
       {!active&&<div className="split"><button className="text-btn" onClick={()=>{setError("");start()}}><RotateCcw size={16}/>重新说</button>
-        <button className="text-btn" onClick={()=>open({kind:"workout",initial:result.items[0]})}><PencilLine size={16}/>手动填写</button></div>}
+        {result.items.length<=1&&<button className="text-btn" onClick={()=>open({kind:"workout",initial:result.items[0],initialDate:result.date})}><PencilLine size={16}/>手动填写</button>}</div>}
       {active&&<p className="subtle center">说完即可，也可以点方块结束。记录后可撤销。</p>}
     </div>
   </Panel>

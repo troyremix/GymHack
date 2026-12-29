@@ -5,9 +5,9 @@ export default defineConfig({
   outputDir: "../test-results",
   timeout: 75_000,
   expect: {timeout: 10_000},
-  workers: 1,
+  workers: 2,
   reporter: "line",
-  use: {locale:"zh-CN",timezoneId:"Asia/Shanghai",reducedMotion:"reduce",screenshot:"only-on-failure"},
+  use: {actionTimeout:10_000,locale:"zh-CN",timezoneId:"Asia/Shanghai",reducedMotion:"reduce",screenshot:"only-on-failure"},
   projects: [
     {name:"iphone",use:{...devices["iPhone 13"],browserName:"webkit",deviceScaleFactor:1}},
     {name:"compact",use:{...devices["iPhone SE"],browserName:"webkit",deviceScaleFactor:1,viewport:{width:320,height:640}}},

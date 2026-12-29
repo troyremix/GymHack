@@ -18,8 +18,8 @@ export const samplePlan = `周一 · 推
 罗马尼亚硬拉 3×8
 腿举 3×12
 平板支撑 3×45秒`
-const dayPattern=/^(?:(?:周|星期|礼拜)\s*([一二三四五六日天1-7])|((?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?)\b|(?:day\s*|D\s*|第\s*)[0-9一二三四五六七八九十]+\s*(?:天|日|训练日)?|训练日\s*[A-Z0-9一二三四五六七八九十]+|[A-Z]\s*(?:日|组|计划))\s*[·:：\-.、)]*\s*/i
-const simpleTitle=/^(?:[上下]半?身|全身|核心|有氧|力量|背|胸|肩|腿|推|拉|臀腿|手臂|推拉腿|push|pull|legs?|upper|lower|full body|rest|休息)(?:日|天|训练|日训练|训练日|部训练|部|部日|课)?(?:\s*[-·:：/（(].{0,45})?$/i
+const dayPattern=/^(?:(?:周|星期|礼拜)\s*([一二三四五六日天1-7])|((?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?)\b|(?:day\s*|D\s*|第\s*)[0-9一二三四五六七八九十]+\s*(?:天|日|训练日)?|训练日\s*[A-Z0-9一二三四五六七八九十]+|[A-Z]\s*(?:日|组|计划)|[A-D](?=\s*[:：·-]))\s*[·:：\-.、)]*\s*/i
+const simpleTitle=/^(?:[上下](?:半?身|肢)|全身|核心|有氧|力量|(?:胸|背|肩|腿|臀|腹|二头|三头|手臂)(?:\s*[+&、和及/]*\s*(?:胸|背|肩|腿|臀|腹|二头|三头|手臂)){0,4}|推|拉|推拉腿|push|pull|legs?|upper|lower|full body|rest|休息)(?:日|天|训练|日训练|训练日|部训练|部|部日|课)?(?:\s*[-·:：/（(].{0,45})?$/i
 const englishDays=["mon","tue","wed","thu","fri","sat","sun"]
 const load=/(\d+(?:\.\d+)?)\s*(公斤|千克|kg[s]?|磅|lbs?|斤)/i
 const rep=String.raw`(?:\d+(?:\s*[-~至到]\s*\d+)?\s*(?:次|个|下|秒钟?|分钟?|reps?|secs?|mins?|s\b)?|力竭|尽量多|amrap|failure)`
@@ -59,18 +59,19 @@ export function exerciseLine(s:string):Exercise|null{
   text=text.replace(/([0-9])\s*乘以/g,"$1×")
   const weight=text.match(load)
   const kg=weight?kilograms(+weight[1],weight[2]):null
-  text=text.replace(load," ")
+  const perHand=!!weight && /(?:\/\s*(?:手|侧|每手|只)|每手|单手|每只)/.test(text)
+  if(weight)text=text.replace(/(?:@\s*|(?:重量|负重)\s*:?\s*)?(\d+(?:\.\d+)?)\s*(公斤|千克|kg[s]?|磅|lbs?|斤)(?:\s*\/\s*(?:手|侧|每手|只))?/i," ")
   const rev=text.match(reversed)
   const match=rev||text.match(both)||text.match(explicit)||text.match(single)
   if(!match||!match.index)return null
-  const name=trim(text.slice(0,match.index).replace(/[（(\[\]【】)]/g,"").replace(/(?:负重|重量|每侧|每边|每组|单侧|各|目标|做|×)\s*$/,""))
+  const name=trim(text.slice(0,match.index).replace(/[（(\[\]【】)]/g,"").replace(/(?:负重|重量|每侧|每边|每组|单侧|各|目标|做|×|[xX*])\s*$/,""))
   if(!name||name.length>80||/^[\d.\s]+$/.test(name))return null
   const sets=rev?Number(rev[2]):match.length===2?1:Number(match[1])
   const reps=cleanReps(rev?rev[1]:match.length===2?match[1]:match[2]||"")
   if(!(sets>=1 && sets<=100)||kg!==null&&kg>2000||reps.length>36)return null
   const note=trim(text.slice(match.index+match[0].length)).replace(/^\((.*)\)$/,"$1").trim()
   const side=/每侧|每边|单侧|左右各/.test(text.slice(0,match.index+match[0].length))?"每侧完成":""
-  return {id:uid(),name,sets,reps,load:kg,note:[side,note].filter(Boolean).join(" · ").slice(0,600)}
+  return {id:uid(),name,sets,reps,load:kg,note:[side,perHand&&!note.includes("单手重量")?"单手重量":"",note].filter(Boolean).join(" · ").slice(0,600)}
 }
 const tableRow=(s:string)=>s.replace(/^\||\|$/g,"").split("|").map(s=>strip(s))
 function tableToLine(cells:string[],cols:string[]){
@@ -84,7 +85,7 @@ function tableToLine(cells:string[],cols:string[]){
     else if(/^(序号|no\.?|#)$/i.test(col))continue
     else if(/组数|sets/i.test(col)&&/^\d+$/.test(value)) out.push(value+"组")
     else if(/次数|reps/i.test(col)&&/^[\d~至到 -]+$/.test(value))out.push(value+"次")
-    else if(/重量|负重|kg|weight/i.test(col)&&/^[\d.]+$/.test(value))out.push(value+(col.includes("磅")?"磅":"kg"))
+    else if(/重量|负重|kg|lbs?|weight/i.test(col)&&/^[\d.]+$/.test(value))out.push(value+(/磅|lbs?/i.test(col)?"磅":"kg"))
     else if(/休息|组间|rest/i.test(col))out.push("休息 "+value+(/^\d+$/.test(value)?" 秒":""))
     else out.push(value)
   }
@@ -106,18 +107,18 @@ export function parsePlan(input:string){
     if(!s||/^([|:\s-]+|训练计划|一周训练计划|动作|动作名称|热身|正式组|主训练|训练内容|训练动作|拉伸)[:：]?$/.test(s))return
     const day=identify(s)
     if(day){
-      const ex=exerciseLine(day.rest)
-      if(ex){start(day.prefix,day.weekday).exercises.push(ex);return}
       const split=day.rest.split(/[:：]/)
       if(split.length>1 && exerciseLine(split.slice(1).join(":"))){
         start(trim(day.prefix+" · "+split[0]),day.weekday)
         addLine(split.slice(1).join(":"))
         return
       }
+      const ex=exerciseLine(day.rest)
+      if(ex){start(day.prefix,day.weekday).exercises.push(ex);return}
       start(trim(day.prefix+(day.rest?" · "+day.rest:"")),day.weekday)
       return
     }
-    if(simpleTitle.test(s)||heading&&s.length<=32&&!/\d+\s*(?:组|×|x|次|分钟)/i.test(s)){
+    if(simpleTitle.test(s)||heading&&s.length<=80&&!/\d+\s*(?:组|×|x|次|分钟)/i.test(s)){
       if(!/计划|安排|提示|注意/.test(s))start(trim(s),null)
       return
     }
@@ -142,7 +143,11 @@ export function parsePlan(input:string){
       const cells=tableRow(clean)
       if(cells.some(c=>/^(动作|项目|训练动作|练习|exercise|movement)/i.test(c))){columns=cells;continue}
       const mapped=tableToLine(cells,columns)
-      if(mapped.day && current?.title!==mapped.day)addLine(mapped.day)
+      if(mapped.day){
+        const parsed=identify(mapped.day)
+        const key=parsed?trim(parsed.prefix+(parsed.rest?" · "+parsed.rest:"")):mapped.day
+        if(current?.title!==key)addLine(mapped.day)
+      }
       addLine(mapped.line)
       continue
     }
@@ -153,6 +158,24 @@ export function parsePlan(input:string){
   }
   const filtered=days.filter(d=>d.exercises.length>0||/休息|恢复|rest\b/i.test(d.title))
   return {days:filtered,skipped:[...skipped,...days.filter(d=>!filtered.includes(d)).map(d=>d.title)]}
+}
+// Edits of the same plan preserve the per-day selection and completed sets.
+// Match duplicated exercises in order rather than reusing a single identifier.
+export function reusePlanIds(next:PlanDay[],previous:PlanDay[]){
+  const oldDays=[...previous]
+  return next.map(day=>{
+    const i=oldDays.findIndex(d=>d.title===day.title && d.weekday===day.weekday)
+    if(i<0)return day
+    const old=oldDays.splice(i,1)[0]
+    const exercises=[...old.exercises]
+    return {...day,id:old.id,exercises:day.exercises.map(x=>{
+      const j=exercises.findIndex(e=>similar(e.name,x.name))
+      return j===-1?x:{...x,id:exercises.splice(j,1)[0].id}
+    })}
+  })
+}
+export function planText(days:PlanDay[]){
+  return days.map(d=>["## "+d.title,d.note,...d.exercises.map(x=>`${x.name} ${x.load!==null?x.load+"kg ":""}${x.sets}组${x.reps?" × "+x.reps:""}${x.note?"，"+x.note:""}`)].filter(Boolean).join("\n")).join("\n\n")
 }
 export function prescription(ex:Exercise) {
   const times=ex.reps?ex.reps+(/\d$/.test(ex.reps)?"次":""):""

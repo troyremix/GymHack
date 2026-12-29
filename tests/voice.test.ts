@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { parseWorkout, groupSets } from "../lib/voice"
+import { parseWorkout, groupSets, workoutsFromSpeech } from "../lib/voice"
 import { numbers } from "../lib/numerals"
 import { makeWorkout } from "../lib/model"
 import { rangeDays, shift, validDay, weekday } from "../lib/date"
@@ -61,4 +61,23 @@ test("Chinese numbers and local calendar arithmetic",()=>{
   assert.equal(shift("2024-03-01",-1),"2024-02-29")
   assert.equal(validDay("2026-04-31"),false)
   assert.equal(rangeDays("2024-12-31","2025-01-01"),1)
+})
+test("distinguishes failed attempts, corrections and side-specific weights from lifted loads",()=>{
+  for(const text of ["没练卧推八十公斤","卧推没完成80公斤，70公斤做了3组","卧推100公斤失败","卧推五组八次单手20公斤","硬拉目标120公斤","深蹲不是70公斤是80公斤","卧推四组每组八个，第一组60公斤，第二组70公斤，第三组和第四组80公斤"])assert.ok(parse(text).review,text)
+})
+test("the last spoken exercise stays last when offline entries share timestamps",()=>{
+  const parsed=parse("卧推六十公斤八次，70公斤6次，最后八十公斤4次")
+  const rows=workoutsFromSpeech(parsed).sort((a,b)=>b.created-a.created)
+  const next=parseWorkout("再来两组",date,rows[0],date)
+  assert.equal(next.review,"")
+  assert.deepEqual(next.items.map(i=>[i.kg,i.sets,i.reps]),[[80,2,4]])
+  assert.ok(parseWorkout("昨天再来一组",date,rows[0],date).review)
+})
+test("a spoken total and a lighter final set need not create an extra set",()=>{
+  const weights=parse("做了3组卧推，重量分别是60公斤、70公斤和80公斤")
+  assert.equal(weights.review,"")
+  assert.deepEqual(weights.items.map(i=>[i.kg,i.sets]),[[60,1],[70,1],[80,1]])
+  const last=parse("硬拉一百公斤，三组，每组五次，最后一组只做了三次")
+  assert.deepEqual(last.items.map(i=>[i.kg,i.sets,i.reps]),[[100,2,5],[100,1,3]])
+  assert.deepEqual(parse("俯卧撑一组做十五个，共三组").items[0],{name:"俯卧撑",kg:0,sets:3,reps:15,unit:"次"})
 })
