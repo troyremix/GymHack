@@ -21,6 +21,7 @@ jobs:
         run: |
           python3 integrations/iphone/build_shortcut.py "$RUNNER_TEMP/GymHack-template.plist"
           cmp "$RUNNER_TEMP/GymHack-template.plist" integrations/iphone/GymHack-template.plist
+          python3 integrations/iphone/verify_download.py
       - name: Install pinned dependencies
         run: npm ci --no-audit --no-fund
       - name: Check formatting

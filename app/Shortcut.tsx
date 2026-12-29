@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   KeyRound,
   RefreshCw,
   Scale,
@@ -49,7 +50,7 @@ function CopyField({ value, title, secret = false }: { value: string; title?: st
     <div className={"shortcut-copy" + (secret ? " secret" : "")}>
       <button
         aria-label={"复制" + caption}
-        className={secret ? "btn primary fill" : "text-btn"}
+        className="text-btn"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(value)
@@ -80,104 +81,177 @@ function CopyField({ value, title, secret = false }: { value: string; title?: st
   )
 }
 
-function Setup({ paired, active, secret }: { paired: boolean; active: boolean; secret: string }) {
+const filename = label + ".shortcut"
+const fileURL = "/" + encodeURIComponent(filename)
+const fallbackURL =
+  "https://raw.githubusercontent.com/troyremix/GymHack/a5a041ef23d4f96019989a8018bf2bdd24a93b62/public" +
+  fileURL
+
+function DownloadShortcut({ secret, active, paired }: { secret: string; active: boolean; paired: boolean }) {
+  const [copy, setCopy] = useState<"ready" | "ok" | "failed">("ready")
+  // Trigger both operations in the tap gesture. iOS can reject clipboard
+  // writes after an awaited network request. Never append a key to the file.
+  const copyKey = () => {
+    if (!secret) return
+    if (!navigator.clipboard?.writeText) {
+      setCopy("failed")
+      return
+    }
+    void navigator.clipboard.writeText(secret).then(
+      () => setCopy("ok"),
+      () => setCopy("failed"),
+    )
+  }
   return (
-    <div className="shortcut-steps">
-      <details open={paired && !active} className="guide">
-        <summary>
-          <b>1</b>选取三项健康数据
-          <ChevronDown size={16} />
-        </summary>
-        <p>
-          在 iPhone 上新建指令，取名「{label}」。添加 3
-          个「查找健康样本」，类型依次选体重、静息心率、心肺适能（最大摄氧量）。
-        </p>
-        <p>
-          每项都按「开始日期」从新到旧，限制为 1 项。去掉默认的日期限制，关闭填充缺失值。体重单位选
-          kg。没有的指标可先跳过。
-        </p>
-        <a className="shortcut-external" href="shortcuts://create-shortcut">
-          新建快捷指令 <ArrowUpRight size={16} />
-        </a>
-        <p>
-          有登录 iCloud 的 Mac 也可用
-          <a
-            className="shortcut-inline"
-            href="https://github.com/troyremix/GymHack/tree/main/integrations/iphone"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            空白模板和签名说明
-          </a>
-          。
-        </p>
-      </details>
-      <details className="guide">
-        <summary>
-          <b>2</b>把样本发给 GymHack
-          <ChevronDown size={16} />
-        </summary>
-        <p>
-          添加「获取 URL 内容」，粘贴下方地址。展开选项，方法选 <strong>POST</strong>，请求体选{" "}
-          <strong>JSON</strong>。
-        </p>
-        <code className="copy-text">{shortcutURL}</code>
-        <CopyField value={shortcutURL} title="接收地址" />
-        <p>在「标头」添加下方名称，值粘贴配对密钥。不要把密钥放进网址。</p>
-        <CopyField value="X-GymHack-Key" />
-        {secret && <CopyField secret value={secret} title="配对密钥" />}
-        <p>
-          在请求体添加「文本」字段，点字段名即可复制。每项用同一个健康样本的魔法变量，分别选择「值」与「开始日期」。
-        </p>
-        <div className="shortcut-fields">
-          {fields.map(([key, name, unit]) => (
-            <section key={key}>
-              <strong>
-                {name} <small>· {unit}</small>
-              </strong>
-              <div>
-                <CopyField value={key} />
-                <span>值</span>
-              </div>
-              <div>
-                <CopyField value={key + "Date"} />
-                <span>开始日期</span>
-              </div>
-            </section>
-          ))}
-        </div>
-        <p>
-          开始日期可选 ISO
-          8601（包括时间和时区），或用下方自定格式。若变量无法改格式，先加「格式化日期」，再选其输出。
-        </p>
-        <CopyField value={fmt} />
-        <p>如用磅，另加 bodyMassUnit 并填 lb。缺少某项时可省略该组字段。请勿用当前日期代替测量日期。</p>
-      </details>
-      <details className="guide">
-        <summary>
-          <b>3</b>试运行并设为每天
-          <ChevronDown size={16} />
-        </summary>
-        <p>
-          保持 iPhone
-          解锁，运行一次。允许读取选中的健康项目，并允许向上面的接收地址发送。回到这里点「刷新」，确认收到样本。
-        </p>
-        <a className="shortcut-external" href={"shortcuts://run-shortcut?name=" + encodeURIComponent(label)}>
-          试运行「{label}」<ArrowUpRight size={16} />
-        </a>
-        <p>
-          在「快捷指令 → 自动化」点 +，选「特定时间 → 每天 → 立即运行」，选「{label}
-          」。旧系统可关闭「运行前询问」。
-        </p>
-        <p>
-          锁屏时系统可能限制读取。建议选常用手机的时间，也可加一条「App → 健康 →
-          打开时」用同一指令补同步。重复运行不会多记。
-        </p>
-      </details>
+    <div className="shortcut-install">
+      <a
+        href={fileURL}
+        download={filename}
+        className={secret ? "btn primary shortcut-download" : "text-btn shortcut-download"}
+        onClick={copyKey}
+      >
+        <Download size={17} />
+        {secret ? "复制密钥并下载快捷指令" : active ? "重新下载快捷指令" : "下载已签名的快捷指令"}
+      </a>
+      {secret && (
+        <>
+          {copy === "ok" && (
+            <p className="copy-done" role="status">
+              <Check size={16} />
+              已复制密钥，打开下载的文件后粘贴。
+            </p>
+          )}
+          {copy === "failed" && (
+            <p className="sync-warn" role="alert">
+              浏览器未能复制密钥。点下方「复制配对密钥」重试或长按复制。
+            </p>
+          )}
+          <p className="subtle">
+            打开「{filename}」，按提示粘贴密钥并添加。密钥仅本次可见，勿分享已配对的指令。
+          </p>
+          <CopyField secret value={secret} title="配对密钥" />
+        </>
+      )}
+      {!secret && paired && !active && (
+        <p className="subtle">若还没导入且没有保存密钥，可点下方「重新配对」。旧密钥将失效。</p>
+      )}
     </div>
   )
 }
 
+function Setup({ paired, active }: { paired: boolean; active: boolean }) {
+  return (
+    <div className="shortcut-steps">
+      {paired && !active && (
+        <div className="shortcut-test">
+          <p className="subtle">
+            第一次运行时，请允许读取三项健康数据并发送到 GymHack。返回这里点「刷新」确认。
+          </p>
+          <a
+            className="shortcut-external"
+            href={"shortcuts://run-shortcut?name=" + encodeURIComponent(label)}
+          >
+            试运行「{label}」<ArrowUpRight size={16} />
+          </a>
+        </div>
+      )}
+      <details className="guide">
+        <summary>
+          设为每天自动运行
+          <ChevronDown size={16} />
+        </summary>
+        <p>
+          在 iPhone「快捷指令 → 自动化」点 +，选「特定时间 → 每天 → 立即运行」，选「{label}」。这是 iOS
+          要求在本机完成的步骤。
+        </p>
+        <p>锁屏时可能无法读取健康数据，建议选通常在用手机的时间。重复运行不会多记。</p>
+      </details>
+      <details className="guide">
+        <summary>
+          下载或导入遇到问题
+          <ChevronDown size={16} />
+        </summary>
+        <p>
+          在 Safari 下载列表或「文件 → 下载项」中轻点 .shortcut 文件。若浏览器无法打开，可在 Safari
+          中使用下方备用链接。
+        </p>
+        <a className="shortcut-external" href={fallbackURL} target="_blank" rel="noopener noreferrer">
+          从 GitHub 下载同一个文件
+          <ArrowUpRight size={16} />
+        </a>
+        <p>
+          如未出现配对问题，在快捷指令编辑器的第一个「文本」里粘贴密钥。文件只向以下地址发送测量值、单位及时间。
+        </p>
+        <code className="copy-text">{shortcutURL}</code>
+        <p>如 iOS 为重名指令加了后缀，请在「快捷指令」中运行刚添加的版本。</p>
+      </details>
+      <details className="guide manual-setup">
+        <summary>
+          手动配置（可选）
+          <ChevronDown size={16} />
+        </summary>
+        <details className="guide">
+          <summary>
+            <b>1</b>选取三项健康数据
+            <ChevronDown size={16} />
+          </summary>
+          <p>
+            在 iPhone 上新建指令，取名「{label}」。添加 3
+            个「查找健康样本」，类型依次选体重、静息心率、心肺适能（最大摄氧量）。
+          </p>
+          <p>
+            每项都按「开始日期」从新到旧，限制为 1 项。去掉默认的日期限制，关闭填充缺失值。体重单位选
+            kg。没有的指标可先跳过。
+          </p>
+          <a className="shortcut-external" href="shortcuts://create-shortcut">
+            新建快捷指令 <ArrowUpRight size={16} />
+          </a>
+        </details>
+        <details className="guide">
+          <summary>
+            <b>2</b>把样本发给 GymHack
+            <ChevronDown size={16} />
+          </summary>
+          <p>
+            添加「获取 URL 内容」，粘贴下方地址。展开选项，方法选 <strong>POST</strong>，请求体选{" "}
+            <strong>JSON</strong>。
+          </p>
+          <code className="copy-text">{shortcutURL}</code>
+          <CopyField value={shortcutURL} title="接收地址" />
+          <p>在「标头」添加下方名称，值粘贴配对密钥。不要把密钥放进网址。</p>
+          <CopyField value="X-GymHack-Key" />
+
+          <p>
+            在请求体添加「文本」字段，点字段名即可复制。每项用同一个健康样本的魔法变量，分别选择「值」与「开始日期」。
+          </p>
+          <div className="shortcut-fields">
+            {fields.map(([key, name, unit]) => (
+              <section key={key}>
+                <strong>
+                  {name} <small>· {unit}</small>
+                </strong>
+                <div>
+                  <CopyField value={key} />
+                  <span>值</span>
+                </div>
+                <div>
+                  <CopyField value={key + "Date"} />
+                  <span>开始日期</span>
+                </div>
+              </section>
+            ))}
+          </div>
+          <p>
+            开始日期可选 ISO
+            8601（包括时间和时区），或用下方自定格式。若变量无法改格式，先加「格式化日期」，再选其输出。
+          </p>
+          <CopyField value={fmt} />
+          <p>如用磅，另加 bodyMassUnit 并填 lb。缺少某项时可省略该组字段。请勿用当前日期代替测量日期。</p>
+        </details>
+      </details>
+    </div>
+  )
+}
 export function ShortcutPanel() {
   const { account, prefs, syncNow, open } = useApp()
   const [status, setStatus] = useState<Status>()
@@ -322,7 +396,7 @@ export function ShortcutPanel() {
         {status && !paired && (
           <>
             <p className="subtle">
-              配对后，快捷指令可以在网页关闭时写入样本。密钥不能查看日志或照片，随时可撤销。
+              生成密钥后即可下载，无需搭建指令。粘贴一次密钥并授权，网页关闭时也能同步。密钥不能读取日志或照片。
             </p>
             <button className="btn primary fill" disabled={busy} onClick={() => void update("POST")}>
               <KeyRound size={17} />
@@ -330,13 +404,8 @@ export function ShortcutPanel() {
             </button>
           </>
         )}
-        {paired && secret && (
-          <div className="secret-box">
-            <CopyField key={status?.linked} secret value={secret} title="配对密钥" />
-            <p className="subtle">请复制到快捷指令的标头。关闭此页后密钥不再显示，请勿分享已配对的指令。</p>
-          </div>
-        )}
-        <Setup paired={paired} active={received} secret={secret} />
+        <DownloadShortcut key={status?.linked} paired={paired} active={received} secret={secret} />
+        <Setup paired={paired} active={received} />
         {paired && (
           <>
             <p className="subtle">

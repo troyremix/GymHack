@@ -18,6 +18,7 @@ const mime = {
   ".webp": "image/webp",
   ".png": "image/png",
   ".webmanifest": "application/manifest+json",
+  ".shortcut": "application/octet-stream",
 }
 const button = (page, name) => page.getByRole("button", { name, exact: true })
 const dialog = (page) => page.getByRole("dialog")
@@ -73,7 +74,7 @@ test.beforeEach(async ({ page }) => {
       delete out["content-length"]
       return r.fulfill({ status: res.status, headers: out, body: Buffer.from(await res.arrayBuffer()) })
     }
-    const path = resolve(assets, "." + url.pathname)
+    const path = resolve(assets, "." + decodeURIComponent(url.pathname))
     if (!path.startsWith(assets + sep)) return r.abort()
     const body = await readFile(path).catch(() => null)
     if (!body) console.warn("Missing test asset", url.pathname.slice(0, 100))
@@ -436,6 +437,12 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
   const field = (label) => panel.getByRole("textbox", { name: label, exact: true })
   await page.goto(origin + "/#health-sync")
   await expect(button(panel, "生成配对密钥")).toBeVisible()
+  const fileName = "GymHack 健康同步.shortcut"
+  const href = "/" + encodeURIComponent(fileName)
+  const blankLink = panel.getByRole("link", { name: "下载已签名的快捷指令" })
+  await expect(blankLink).toHaveAttribute("download", fileName)
+  await expect(blankLink).toHaveAttribute("href", href)
+  await expect(panel.getByText("新建快捷指令", { exact: true })).not.toBeVisible()
   await frame(page, info, "shortcut-start")
   await panel.locator(".shortcut-goals").click()
   await button(panel, "男").click()
@@ -462,6 +469,30 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
       .then((t) => t.includes(key)),
   ).toBe(false)
   await frame(page, info, "shortcut-paired")
+  // Exercise the actual WebKit/Chromium file download. Stub only the device's
+  // clipboard so no synthetic test key goes to a computer-wide clipboard.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.fixtureCopiedValue = text
+        },
+      },
+    })
+  })
+  const oneTap = panel.getByRole("link", { name: "复制密钥并下载快捷指令" })
+  await expect(oneTap).toHaveAttribute("href", href)
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 12000 }), oneTap.click()])
+  expect(download.suggestedFilename()).toBe(fileName)
+  const file = await readFile(await download.path())
+  expect(file.subarray(0, 4).toString()).toBe("AEA1")
+  expect(file.equals(await readFile(resolve("public", fileName)))).toBe(true)
+  expect(download.url().includes(key)).toBe(false)
+  expect(await page.evaluate((k) => window.fixtureCopiedValue === k, key)).toBe(true)
+  await expect(panel.locator(".copy-done")).toBeVisible()
+  await frame(page, info, "shortcut-downloaded")
+  await panel.locator("summary").filter({ hasText: "手动配置（可选）" }).click()
   await panel.locator("summary").filter({ hasText: "把样本发给" }).click()
   await expect(button(panel, "复制接收地址")).toBeVisible()
   await expect(button(panel, "复制bodyMassDate")).toBeVisible()
