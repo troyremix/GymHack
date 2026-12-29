@@ -8,7 +8,7 @@ export const foods=foodTable.map(([id,names,grams,unit,kcal,protein,fiber])=>({
 export type CatalogFood=typeof foods[number]
 export type Serving = {food:CatalogFood,g:number,unitLabel:string,guessed:boolean}
 const aliases=new Map(foods.flatMap(f=>f.names.map(n=>[n,f] as const)))
-const lookup=[...aliases.keys()].sort((a,b)=>b.length-a.length).map(n=>/^[a-z]/.test(n)?`(?<![a-z])${n}(?![a-z])`:n).join("|")
+const lookup=[...aliases.keys()].sort((a,b)=>b.length-a.length).map(n=>n==="蛋白"?"蛋白(?!质)":/^[a-z]/.test(n)?`(?<![a-z])${n}(?![a-z])`:n).join("|")
 const quant=String.raw`(\d+(?:\.\d+)?|[一二三四五六七八九十百千两零半点]+)(?:\s*)(千克|公斤|毫升|克|kg|g|ml|升|l|斤|两|个|份|颗|碗|杯|罐|瓶|包|袋|盒|块|只|勺|片|根|把|瓣|张|条|枚)?`
 const amounts=new RegExp(quant,"gi")
 function gramsFor(food:CatalogFood,qty:number,measure:string){
@@ -51,8 +51,10 @@ function leftOver(s:string) {
 }
 export function parseFood(s:string){
   const items:Serving[]=[],unknown:string[]=[]
-  const input=s.normalize("NFKC").toLowerCase().replace(/一个半/g,"1.5个").replace(/半个/g,"0.5个")
-    .replace(/(\d+)\s*(?:个|只)?\s*(?:半)(?=[碗盒杯个])/g,(_,q)=>String(+q+0.5))
+  const input=s.normalize("NFKC").toLowerCase()
+    .replace(/(\d+(?:\.\d+)?|[一二三四五六七八九十两]+)\s*(碗|斤|瓶|只|杯|片|个|根|份|盒|勺|块|包|袋|罐|条|枚)\s*半(?![碗斤瓶只杯片个根份盒勺块包袋罐条枚])/g,(_,n:string,u:string)=>String(Number(numbers(n))+0.5)+u)
+    .replace(/(\d+)\s*(?:个|只)?\s*半(?=[碗盒杯个])/g,(_,q)=>String(+q+0.5))
+    .replace(/([一二三四五六七八九十两半]+)两(?![百千十个份只杯片克斤])/g,(_,n:string)=>(n==="半"?"0.5":numbers(n))+"两")
   const pieces=input.split(/[,，、\n;+；。/]+|(?:以及|和|还有|加上|搭配)|\s+and\s+/)
   for(const piece of pieces){
     if(!piece.trim())continue

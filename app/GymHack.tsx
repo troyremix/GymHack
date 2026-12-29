@@ -13,7 +13,7 @@ import { useSpeech } from "./speech"
 import { Panel, AppContext, useApp, type Tab,type Toast,type Sheet,type Ctx } from "./shared"
 import { Today,WorkoutPanel,VoicePanel } from "./Training"
 import { PlanPage,PlanImport } from "./Plan"
-import { FoodPage,FoodPanel,PreferencesPanel } from "./Nutrition"
+import { FoodPage,FoodPanel,PreferencesPanel,DueBell } from "./Nutrition"
 import { Photos,PhotoPanel,ViewerPanel,ComparePanel } from "./Photos"
 import { HealthPage,HealthImport,HealthManual } from "./Health"
 
@@ -51,6 +51,7 @@ function Nav(){
         <button aria-label="同步状态" className={"sync-button "+sync} onClick={()=>open({kind:"sync"})}>
           <status.icon className={sync==="syncing"||sync==="opening"?"spin":""} size={18}/><span>{local&&sync==="synced"?"本地预览":status.label}</span>
         </button>
+        {(tab==="today"||tab==="food")&&<DueBell/>}
         <button className="icon-btn settings-btn" onClick={()=>open({kind:"prefs"})} aria-label="目标与提醒设置"><Settings2 size={21}/></button>
       </div>
     </div>

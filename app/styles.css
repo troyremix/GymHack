@@ -221,9 +221,13 @@ nav{display:flex;align-items:center;gap:6px}
 .creatine .check-icon{background:#edecfa;color:#62599b}
 .fish .check-icon{background:#e9f3fc;color:#3a6b92}
 .vitamin .check-icon{background:#fff0df;color:#a45c28}
-.check-main{flex:1;font-weight:570;font-size:.95rem;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.check-main{min-width:0;flex:1;font-weight:570;font-size:.95rem;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .check-row small{font-size:.825rem;font-variant-numeric:tabular-nums}
-.check-row .due{color:#ae5c13}
+.check-row .due{color:#9d4d09;font-weight:550}
+.reminder-jump{position:relative;width:36px;height:40px}
+.reminder-jump b{position:absolute;top:2px;right:-1px;background:#bc5305;color:white;border:2px solid var(--paper);font-size:11px;line-height:16px;height:20px;min-width:20px;border-radius:12px;text-align:center}
+.supplement-card:focus{outline:none}
+.supplement-card:focus-visible{outline:2px solid var(--grass);outline-offset:3px}
 .tick{border:1.6px solid #c8cdc5;display:grid;place-items:center;height:24px;width:24px;border-radius:50%;flex:none;color:#71776c}
 .tick.done{background:var(--lime);border-color:#aee835;color:var(--ink)}
 .toast{position:fixed;left:50%;bottom:calc(28px + var(--bottom));z-index:30;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100% - 28px);width:max-content;border-radius:17px;padding:8px 12px 8px 18px;background:#151813;color:#fff;box-shadow:0 12px 35px #171b142e;font-size:.93rem}

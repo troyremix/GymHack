@@ -4,7 +4,10 @@ import {
   type Change, type RemotePage, type Row,
 } from "./model"
 
-type Pending = {change:Change,photo:boolean,blob?:Blob}
+// Older queues can contain Blob objects. WebKit in private or ephemeral
+// contexts only supports serializable bytes in IndexedDB, so new photos
+// are stored as ArrayBuffers until the server confirms the upload.
+type Pending = {change:Change,photo:boolean,bytes?:ArrayBuffer,blob?:Blob}
 interface JournalDB extends DBSchema {
   entries: {key:string, value:Change}
   pending: {key:string, value:Pending}
@@ -77,6 +80,14 @@ export class Journal {
     if(!items.length)return
     const db=await this.db
     const unique=[...new Map(items.map(p=>[p.entry.id,p])).values()]
+    // Finish decoding before the transaction opens. Waiting for file IO
+    // inside a transaction can close it automatically on Safari.
+    const pictures=new Map<string,ArrayBuffer>()
+    for(const p of unique){
+      if(p.entry.kind!=="photo"||p.remove)continue
+      if(!p.blob)throw new Error("没有找到照片")
+      pictures.set(p.entry.id,await p.blob.arrayBuffer())
+    }
     const tx=db.transaction(["entries","pending"],"readwrite")
     const table=tx.objectStore("entries")
     const pending=tx.objectStore("pending")
@@ -86,9 +97,8 @@ export class Journal {
         const old=await table.get(id)
         const change=changeSchema.parse({id,rev:newRevision(old?.rev),data:p.remove?null:p.entry})
         if (sizeBytes(JSON.stringify(change))>maxChangeBytes) throw new Error("一次记录太长，请分开保存")
-        if(p.entry.kind==="photo"&&!p.remove&&!p.blob)throw new Error("没有找到照片")
         await table.put(change,id)
-        await pending.put({change,photo:p.entry.kind==="photo",blob:p.blob},id)
+        await pending.put({change,photo:p.entry.kind==="photo",bytes:pictures.get(id)},id)
       }
       await tx.done
     }catch(e){
@@ -123,6 +133,7 @@ export class Journal {
   async photo(id:string){
     const db=await this.db
     const cached=await db.get("pending",id)
+    if(cached?.bytes)return new Blob([cached.bytes],{type:"image/jpeg"})
     if(cached?.blob)return cached.blob
     const r=await this.request("photos/"+id)
     if(!r.headers.get("Content-Type")?.startsWith("image/jpeg"))throw new Error("照片格式有误")
@@ -158,17 +169,24 @@ export class Journal {
   }
   private async upload(){
     const db=await this.db
-    const tasks=await db.getAll("pending",undefined,80)
+    // Only read one queued image at a time, even when many were selected.
+    const tasks:Pending[]=[]
+    let cursor=await db.transaction("pending").store.openCursor()
+    while(cursor && tasks.length<80){
+      tasks.push(cursor.value)
+      if(cursor.value.photo)break
+      cursor=await cursor.continue()
+    }
     if(!tasks.length)return false
     let sent:Pending[]=[]
     let result:{confirmed:Row[]}
     if(tasks[0].photo){
-      const {change,blob}=tasks[0]
+      const {change,blob,bytes}=tasks[0]
       sent=tasks.slice(0,1)
       result=await this.json("photos/"+change.id,{
         method:change.data?"PUT":"DELETE",
         headers:{"Content-Type":"image/jpeg","X-GymHack-Meta":encodeURIComponent(JSON.stringify(change))},
-        body:blob,
+        body:bytes??blob,
       })
     }else{
       let size=0

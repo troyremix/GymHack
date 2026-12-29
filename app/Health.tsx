@@ -59,7 +59,8 @@ function HealthGraph({data,metric}:{data:Health[];metric:Metric}){
 export function HealthPage(){
   const {open,entries,today}=useApp()
   const rows=useMemo(()=>byKind(entries,"health"),[entries])
-  const [key,setKey]=useState<Metric>("vo2")
+  const [selected,setKey]=useState<Metric|null>(null)
+  const key=selected??metricKeys.find(k=>rows.some(r=>r.metric===k))??"vo2"
   const [period,setPeriod]=useState<"近30天"|"近90天"|"全部">("全部")
   const [showCount,setCount]=useState(5)
   const all=useMemo(()=>seriesFor(rows,key),[rows,key])
@@ -174,6 +175,7 @@ export function HealthImport({fragment}:{fragment?:string}){
   async function parse(file:File){
     const ac=new AbortController()
     abort.current=ac
+    override(false)
     update(0);warn("");name(file.name);set({rows:[],invalid:0})
     try{
       const data=await parseHealthFile(file,update,ac.signal)
@@ -191,7 +193,7 @@ export function HealthImport({fragment}:{fragment?:string}){
   }
   return <Panel title="导入健康数据" wide footer={<Submit disabled={!final.length||progress!==null} onClick={submit}>{final.length?"确认导入 "+final.length+" 条":"选择要导入的数据"}</Submit>}>
     <div className="stack">
-      {progress===null&&<Tabs options={["健康文件","快捷指令"] as const} value={mode} set={m=>{if(m===mode)return;choose(m);name("");warn("");change("");set({rows:[],invalid:0})}} label="导入方式"/>}
+      {progress===null&&<Tabs options={["健康文件","快捷指令"] as const} value={mode} set={m=>{if(m===mode)return;choose(m);name("");warn("");change("");override(false);set({rows:[],invalid:0})}} label="导入方式"/>}
       {mode==="健康文件"?<>
         <p className="muted">在 iPhone「健康」中点右上角头像，选「导出所有健康数据」，将 ZIP 存到「文件」后直接选择。无需解压。</p>
         <input aria-label="健康文件" accept=".zip,.xml,.csv,.json,.txt,application/zip,text/xml,text/csv" type="file" hidden ref={input} onChange={e=>{const f=e.target.files?.[0];if(f)void parse(f);e.target.value=""}}/>
@@ -204,7 +206,7 @@ export function HealthImport({fragment}:{fragment?:string}){
         <p className="muted">网页无法直接读取 HealthKit。可先在 iPhone 配置一次快捷指令，以后运行即可核对导入，也能直接粘贴数值。</p>
         <ShortcutGuide/>
         <div className="field"><span>粘贴数据 · 没写日期时使用 {date}</span>
-          <textarea rows={3} value={raw} maxLength={30000} aria-label="粘贴健康数据" placeholder={"VO2 max 42.5，静息心率 58\nHRV 52，体重 70.3 kg"} onChange={e=>{change(e.target.value);set(parseHealthText(e.target.value,date));warn("")}}/></div>
+          <textarea rows={3} value={raw} maxLength={30000} aria-label="粘贴健康数据" placeholder={"VO2 max 42.5，静息心率 58\nHRV 52，体重 70.3 kg"} onChange={e=>{change(e.target.value);set(parseHealthText(e.target.value,date));override(false);warn("")}}/></div>
       </>}
       <ErrorMsg message={issue}/>
       {!!stats.length&&<div className="stack tight">

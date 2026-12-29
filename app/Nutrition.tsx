@@ -53,21 +53,38 @@ export function NutritionCard({detail=false}:{detail?:boolean}){
 }
 
 const icons={protein:Milk,creatine:FlaskConical,fish:Fish,vitamin:Pill}
-export function Supplements(){
-  const {prefs,open,save,remove,busy,date,today}=useApp()
-  const {macros,taken,done}=useConsumed()
+function useDue(){
+  const {prefs,date,today}=useApp()
+  const {done}=useConsumed()
   const [clock,setClock]=useState(Date.now())
   useEffect(()=>{
-    const t=setInterval(()=>setClock(Date.now()),30000)
-    return ()=>clearInterval(t)
+    const refresh=()=>setClock(Date.now())
+    const t=setInterval(refresh,30000)
+    document.addEventListener("visibilitychange",refresh)
+    return ()=>{clearInterval(t);document.removeEventListener("visibilitychange",refresh)}
   },[])
-  const due=date===today?dueToday(prefs,done,clock):[]
+  return date===today?dueToday(prefs,done,clock):[]
+}
+export function DueBell(){
+  const due=useDue()
+  if(!due.length)return null
+  const message=due.map(k=>supplementNames[k]).join("、")+"待打卡"
+  return <button className="icon-btn reminder-jump" aria-label={message+"，查看每日打卡"} title={message} onClick={()=>{
+    const target=document.getElementById("check-in")
+    target?.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})
+    target?.focus({preventScroll:true})
+  }}><Bell size={20}/><b>{due.length}</b></button>
+}
+export function Supplements(){
+  const {prefs,open,save,remove,busy,date}=useApp()
+  const {macros,taken,done}=useConsumed()
+  const due=useDue()
   const toggle=async(key:Supplement)=>{
     const found=taken.find(e=>e.name===key)
     if(found){await remove(found,"已取消"+supplementNames[key]+"打卡");return}
     await save([{entry:{...base(date,"supp:"+date+":"+key),kind:"supp",name:key,amount:prefs.doses[key]}}],supplementNames[key]+"已记录",true)
   }
-  return <section className="surface supplement-card">
+  return <section className="surface supplement-card" id="check-in" tabIndex={-1} aria-label="每日打卡">
     <SectionTitle action={<button className="icon-btn" aria-label="设置每日提醒" onClick={()=>open({kind:"prefs",reminders:true})}><Bell size={19}/></button>}>
       每日打卡 <span className="title-count">{done.length}/4</span>
     </SectionTitle>
@@ -79,7 +96,7 @@ export function Supplements(){
         aria-label={k==="protein"?"记录蛋白质":(checked?"取消打卡":"打卡")+supplementNames[k]} onClick={()=>k==="protein"?open({kind:"food",protein:true}):toggle(k)}>
         <span className="check-icon"><Icon size={21}/></span>
         <span className="check-main">{supplementNames[k]}{value&&<small>{value}</small>}</span>
-        <small className={due.includes(k)?"due":""}>{checked?(record?timeOf(record.created):"已达标"):prefs.times[k]}</small>
+        <small className={due.includes(k)?"due":""}>{checked?(record?timeOf(record.created):"已达标"):due.includes(k)?"待打卡":prefs.times[k]}</small>
         {k==="protein"&&!checked?<span className="tick"><Plus size={15}/></span>:<Tick on={checked}/>}
       </button>
     })}</div>
@@ -157,7 +174,7 @@ export function FoodPanel({initial,entry,protein,meal}:{initial?:FoodItem;entry?
   const [draft,update]=useState<FoodDraft>(()=>asDraft(entry||initial||(protein?{name:"蛋白质补充",kcal:0,protein:0,fiber:0,portion:"1份"}:undefined)))
   const [grams,updateGrams]=useState("")
   const [text,setText]=useState("")
-  const [servings,changeServings]=useState<Serving[]>([])
+  const [servings,changeServings]=useState<(Serving & {picked?:boolean})[]>([])
   const [unknown,unresolved]=useState<string[]>([])
   const [accepted,accept]=useState(false)
   const [issue,setIssue]=useState("")
@@ -170,11 +187,11 @@ export function FoodPanel({initial,entry,protein,meal}:{initial?:FoodItem;entry?
   function parse(s:string){
     setText(s);setIssue("");setError("")
     const r=parseFood(s)
-    changeServings(r.items);unresolved(r.unknown);accept(false)
+    changeServings(prev=>[...prev.filter(p=>p.picked),...r.items]);unresolved(r.unknown);accept(false)
   }
   function add(s:Serving){
-    changeServings(prev=>[...prev,s])
-    if(!servings.length){setText("");unresolved([])}
+    changeServings(prev=>[...prev.filter(p=>p.picked),{...s,picked:true}])
+    setText("");unresolved([]);accept(false);setError("")
     setIssue("")
   }
   const quick=mode==="快速估算"
@@ -257,11 +274,11 @@ export function PreferencesPanel({reminders}:{reminders?:boolean}){
           suffix={i?"g":"千卡"} step={[100,5,1][i]} min={1} set={s=>change({...draft,[key]:Number(s)})}/>)}
         <button className="line-button" onClick={()=>set("提醒设置")}><Bell size={18}/><span>补剂用量和提醒时间</span><ChevronRight size={17}/></button>
       </>:<>
-        <p className="muted">到点后未打卡的项目会在首页标橙。补剂用量可留空，按自己的产品说明填写。</p>
+        <p className="muted">到点还没记的项目会标橙。点首页的铃铛就能打卡。补剂用量可留空，或按自己的产品说明填写。</p>
         {reminderKeys.map(key=><div key={key} className="reminder-input">
           <strong>{supplementNames[key]}</strong>
           {key!=="protein"?<input aria-label={supplementNames[key]+"用量"} maxLength={32} value={draft.doses[key]} placeholder="用量（选填）" onChange={e=>change({...draft,doses:{...draft.doses,[key]:e.target.value}})}/>:<small>目标 {draft.protein} g</small>}
-          <input aria-label={supplementNames[key]+"提醒时间"} type="time" value={draft.times[key]} onChange={e=>{download(false);change({...draft,times:{...draft.times,[key]:e.target.value}})}}/>
+          <input aria-label={supplementNames[key]+"提醒时间"} type="time" step={60} value={draft.times[key]} onChange={e=>{download(false);change({...draft,times:{...draft.times,[key]:e.target.value.slice(0,5)}})}}/>
         </div>)}
         <div className="soft-note"><strong>网页关闭后也提醒</strong>
           <span>下载日历文件后，在系统日历中添加全部 4 项并允许日历通知。打卡不会取消日历通知，更新时间后请先移除旧的重复日程。</span>

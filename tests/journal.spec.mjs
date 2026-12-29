@@ -3,6 +3,7 @@ import { test,expect } from "@playwright/test"
 import { readFile, mkdir } from "node:fs/promises"
 import { resolve, extname, sep } from "node:path"
 import sharp from "sharp"
+import { zipSync, strToU8 } from "fflate"
 import { createWorker } from "./production.mjs"
 
 // Use an isolated in-memory Worker and synthetic test data. The tests do not
@@ -128,6 +129,7 @@ test("personal training, speech, meals and progress",async({page},info)=>{
   await expect(dialog(page).locator(".photo-previews img")).toHaveCount(2)
   await frame(page,info,"previews")
   await dialog(page).getByRole("button",{name:/保存照片/}).click()
+  await expect(dialog(page)).toHaveCount(0)
   await expect(page.getByText("已同步",{exact:true})).toBeAttached()
   await button(page,"照片对比").click()
   await button(page,"滑动").click()
@@ -135,6 +137,10 @@ test("personal training, speech, meals and progress",async({page},info)=>{
   await expect(dialog(page).locator("img")).toHaveCount(2)
   await expect.poll(()=>dialog(page).locator("img").evaluateAll(list=>list.every(el=>el.naturalWidth===96))).toBe(true)
   await frame(page,info,"comparison")
+  await button(page,"关闭").click()
+  await page.reload()
+  await expect(page.locator(".photo-tile img")).toHaveCount(2)
+  await expect.poll(()=>page.locator(".photo-tile img").evaluateAll(list=>list.every(el=>el.naturalWidth===96))).toBe(true)
 })
 test("failed speech recognition always offers a correction path",async({page},info)=>{
   await page.evaluate(()=>{window.SpeechRecognition=class{start(){this.onerror({error:"not-allowed"})}abort(){}}})
@@ -147,4 +153,64 @@ test("failed speech recognition always offers a correction path",async({page},in
   await button(page,"目标与提醒设置").click()
   await button(page,"提醒设置").click()
   await frame(page,info,"reminders")
+})
+test("health ZIP remains local and Shortcuts require explicit confirmation",async({page},info)=>{
+  const posted=[]
+  page.on("request",r=>{
+    if(r.method()==="POST")posted.push(r.postData()||"")
+  })
+  const fragment="#health-import?rhr=58&rhrDate=2026-01-11"
+  await page.goto(origin+"/"+fragment)
+  await expect(dialog(page)).toBeVisible()
+  await expect(page).toHaveURL(origin+"/#health")
+  expect(posted).toHaveLength(0)
+  await dialog(page).getByRole("button",{name:/确认导入 1 条/}).click()
+  await expect(page.getByRole("heading",{name:"静息心率",exact:true})).toBeVisible()
+  await expect(page.locator(".reading-line b")).toHaveText("58")
+  await button(page,"导入数据").click()
+  const xml=`<?xml version="1.0" encoding="UTF-8"?><HealthData>
+    <Record type="HKQuantityTypeIdentifierVO2Max" unit="mL/min·kg" startDate="2026-01-11 11:55:00 +0800" value="46.8"/>
+    <Record type="HKQuantityTypeIdentifierRestingHeartRate" unit="count/min" startDate="2026-01-11 17:30:00 +0800" value="55"/>
+    <Record type="HKQuantityTypeIdentifierStepCount" sourceName="PRIVATE_LABEL" value="5123"/>
+  </HealthData>`
+  const compressed=zipSync({"apple_health_export/导出.xml":strToU8(xml)})
+  await dialog(page).locator("input[type=file]").setInputFiles({name:"导出.zip",mimeType:"application/zip",buffer:Buffer.from(compressed)})
+  await expect(page.getByText(/替换 1 条已有的不同数值/)).toBeVisible()
+  await expect(dialog(page).getByRole("button",{name:/确认导入 1 条/})).toBeVisible()
+  await frame(page,info,"health-import")
+  await dialog(page).getByRole("button",{name:/确认导入 1 条/}).click()
+  await expect(page.locator(".reading-line b")).toHaveText("46.8")
+  await expect(page.getByText("已同步",{exact:true})).toBeAttached()
+  await expect.poll(()=>posted.length).toBeGreaterThanOrEqual(2)
+  expect(posted.join(" ")).not.toMatch(/PRIVATE_LABEL|<Record|5123|导出.xml/)
+  await page.getByRole("button",{name:/静息心率/}).click()
+  await expect(page.locator(".reading-line b")).toHaveText("58")
+})
+
+test("adjust reminders and combine picked foods with spoken quantities",async({page},info)=>{
+  await button(page,"目标与提醒设置").click()
+  await button(page,"提醒设置").click()
+  await page.getByLabel("鱼油提醒时间").fill("00:00")
+  await page.getByLabel("鱼油用量").fill("1 粒")
+  await button(page,"保存设置").click()
+  await expect(dialog(page)).toHaveCount(0)
+  await page.getByRole("button",{name:/鱼油.*待打卡，查看每日打卡/}).click()
+  await expect(page.getByRole("region",{name:"每日打卡"})).toBeInViewport()
+  await button(page,"打卡鱼油").click()
+  await expect(button(page,"取消打卡鱼油")).toContainText("1 粒")
+  await button(page,"收起提示").click()
+  await frame(page,info,"checks")
+  await button(page,"记录蛋白质").click()
+  await button(page,"25 g").click()
+  await button(page,"保存记录").click()
+  await expect(button(page,"记录蛋白质")).toContainText("25 / 120")
+  await button(page,"记饮食").click()
+  await button(dialog(page),"水煮蛋").click()
+  await dialog(page).getByLabel("水煮蛋克数").fill("100")
+  await dialog(page).getByRole("textbox").first().fill("一碗半米饭，乳清蛋白一勺")
+  await expect(page.getByLabel("水煮蛋克数")).toHaveValue("100")
+  await expect(page.getByLabel("米饭克数")).toHaveValue("225")
+  await expect(page.getByLabel("乳清蛋白粉克数")).toHaveValue("30")
+  await button(page,"保存记录").click()
+  await expect(button(page,"记录蛋白质")).toContainText("67.1 / 120")
 })

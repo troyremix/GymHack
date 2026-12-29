@@ -34,3 +34,10 @@ test("personalized nutrition messages",()=>{
   assert.equal(nutritionNotes({kcal:2300,protein:100,fiber:10},defaultPrefs).length,3)
   assert.match(nutritionNotes({kcal:2200,protein:120,fiber:25},defaultPrefs)[0],/达到/)
 })
+test("mixed portions and whey names do not silently duplicate foods",()=>{
+  const p=parseFood("一两牛肉，三两牛排，半两坚果，两个半鸡蛋，一碗半米饭，一杯半牛奶，一勺乳清蛋白")
+  assert.deepEqual(p.items.map(i=>i.g),[50,150,25,125,225,375,30])
+  assert.equal(parseFood("蛋白质25克").items.length,0)
+  assert.equal(parseFood("两个蛋白").items[0].g,66)
+  assert.equal(parseFood("两百克牛排").items[0].g,200)
+})
