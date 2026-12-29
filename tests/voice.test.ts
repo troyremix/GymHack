@@ -90,6 +90,17 @@ test("Chinese numbers and local calendar arithmetic", () => {
   assert.equal(validDay("2026-04-31"), false)
   assert.equal(rangeDays("2024-12-31", "2025-01-01"), 1)
 })
+test("alternate word order for assistance and compound durations have equivalent meanings", () => {
+  assert.deepEqual(parse("引体向上辅助20公斤8次"), parse("辅助引体20公斤8次"))
+  for (const text of ["平板支撑一分半", "平板支撑1分30秒", "平板支撑1.5分钟"])
+    assert.deepEqual(parse(text), parse("平板支撑90秒"), text)
+})
+test("unsafe utterances cannot be saved by the basic workout parser", () => {
+  for (const text of ["卧推100公斤没上去", "撤销卧推80公斤8次", "卧推八十公斤失败", "卧推加五公斤八个"]) {
+    assert.ok(parse(text).review, text)
+    assert.deepEqual(parse(text).items, [], text)
+  }
+})
 test("distinguishes failed attempts, corrections and side-specific weights from lifted loads", () => {
   for (const text of [
     "没练卧推八十公斤",

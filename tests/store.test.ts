@@ -315,3 +315,36 @@ test("profile, targets, historic goals and macros survive account sync, includin
   assert.equal(cleared.goalMode, "manual")
   sql.close()
 })
+
+test("a stale voice receipt cannot undo another edit or partially restore a split set", async (t) => {
+  const journal = new Journal(
+    "receipt",
+    () => {},
+    async () => {
+      throw new Error("offline")
+    },
+    "receipt-conflict",
+  )
+  t.after(() => journal.close())
+  await journal.start()
+  const original = workout()
+  const group = { ...original, sets: 2 }
+  const last = { ...workout(), sets: 1, reps: 7 }
+  await journal.save([{ entry: original }])
+  await journal.save([{ entry: group, expectedWorkout: original }, { entry: last }])
+  const updated = { ...last, reserve: true }
+  await journal.save([{ entry: updated }])
+  await assert.rejects(
+    journal.save([
+      { entry: original, expectedWorkout: group },
+      { entry: last, remove: true, expectedWorkout: last },
+    ]),
+    /已变更/,
+  )
+  // If either half was applied, these preconditions no longer hold.
+  await journal.save([
+    { entry: original, expectedWorkout: group },
+    { entry: updated, remove: true, expectedWorkout: updated },
+  ])
+  await assert.rejects(journal.save([{ entry: last, expectedWorkout: updated }]), /已变更/)
+})

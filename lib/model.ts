@@ -92,6 +92,8 @@ const record = z.discriminatedUnion("kind", [
     ...common,
     ...ingredient.shape,
     kind: z.literal("food"),
+    // Retain a confirmed label when only this logged serving is edited.
+    labelBasis: ingredient.optional(),
     meal: z.enum(mealNames),
   }),
   z.object({

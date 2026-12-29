@@ -24,6 +24,7 @@ export type Sheet =
       kind: "workout"
       initial?: SetInput
       entry?: Workout
+      correctLast?: Workout
       draft?: string
       dayId?: string
       initialDate?: string
@@ -61,6 +62,7 @@ export type Ctx = JournalState & {
   open: (sheet: Sheet) => void
   close: () => void
   rest: ReturnType<typeof import("./rest").useRest>
+  trainingUndo: { workouts: Workout[]; message: string; revert: () => Promise<boolean> } | null
   swap?: string
   showSwaps: (id: string) => void
   speak: () => void

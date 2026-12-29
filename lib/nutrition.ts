@@ -1,4 +1,5 @@
 import { foodTable } from "./food-table"
+import { servingSize, type LoggedFood } from "./food-portion"
 import { dishes, inferDish, pantry } from "./cuisine"
 import { numbers } from "./numerals"
 import { pretty, round } from "./date"
@@ -28,6 +29,7 @@ export type Serving = {
   unitLabel: string
   guessed: boolean
   original?: FoodItem
+  confirmedLabel?: FoodItem
   picked?: boolean
 }
 // Keep verified entries and established aliases ahead of approximate recipes.
@@ -49,10 +51,18 @@ const lookup = (names: Iterable<string>) =>
           : escape(n),
     )
     .join("|")
-const measured = String.raw`(\d+(?:\.\d+)?|半|[一二三四五六七八九十百千两零]+(?:点[零一二三四五六七八九]+)?)\s*(千克|公斤|毫升|克|kg|g|ml|升|l|斤|两|个|份|颗|碗|杯|罐|瓶|包|袋|笼|盒|块|只|勺|片|根|把|瓣|张|条|枚|盘|碟|串|道|盅|口|支|尾|壶|客|大盘|小盘|大碗|小碗|大份|小份|大碟|小碟)`
+const quantity = String.raw`(?:\d+(?:\.\d+)?|半|[一二三四五六七八九十百千两零]+(?:点[零一二三四五六七八九]+)?)`
+const measure = String.raw`(?:千克|公斤|毫升|克|kg|g|ml|升|l|斤|两|个|份|颗|碗|杯|罐|瓶|包|袋|笼|盒|块|只|勺|片|根|把|瓣|张|条|枚|盘|碟|串|道|盅|口|支|尾|壶|客|大盘|小盘|大碗|小碗|大份|小份|大碟|小碟)`
+// Capture the entire range as a single measurement, even if both ends use a
+// unit. Otherwise unpunctuated dictation may split the first endpoint away.
+const separator = /(?:[-–—~至到]|或者?)/
+const measured = String.raw`(${quantity}(?:\s*${measure}?\s*${separator.source}\s*${quantity})?)\s*(${measure})`
 const amounts = new RegExp(measured + "?", "gi")
 const boundaries = new RegExp(measured, "gi")
 function gramsFor(food: CatalogFood, qty: number, measure: string) {
+  // A label for two portions already includes both. Count only matching
+  // units, without multiplying by the number printed on the label again.
+  if (food.measure === "份") return !measure || measure === food.unit ? qty : NaN
   const units: Record<string, number> = {
     千克: 1000,
     公斤: 1000,
@@ -68,9 +78,7 @@ function gramsFor(food: CatalogFood, qty: number, measure: string) {
   }
   if (/^[大小][份盘碗碟]$/.test(measure))
     return gramsFor(food, qty * (measure[0] === "大" ? 1.5 : 0.7), measure[1])
-  if (food.measure === "份" && measure in units) return NaN
   if (measure in units) return units[measure] * qty
-  if (food.measure === "份") return qty * food.grams
   if (
     /^(盘|碟|碗)$/.test(measure) &&
     /水饺|馄饨|饺子|抄手|云吞|煎饺|锅贴/.test(food.name) &&
@@ -117,9 +125,71 @@ function gramsFor(food: CatalogFood, qty: number, measure: string) {
   return qty * food.grams
 }
 const weightUnits = /^(?:kg|公斤|千克|克|g|斤|两|ml|毫升|升|l)$/i
+function quantityNumber(raw: string) {
+  return Number(numbers(raw.replace(/^半$/, "0.5")))
+}
+
+const endpoint = new RegExp(`^(${quantity})\\s*(${measure})?$`, "i")
+function rangeChoices(raw: string, unit: string) {
+  if (separator.test(raw)) {
+    const [first, last] = raw.split(separator)
+    const left = first.trim().match(endpoint)
+    // Different units need a concrete input, not two weights in the same unit.
+    if (!left || (left[2] && left[2].toLowerCase() !== unit)) return []
+    return [quantityNumber(left[1]), quantityNumber(last.trim())]
+  }
+  // In speech 两三个 and 两三百 are alternatives. Keep explicit tens (二十三)
+  // and the weight unit 两 separate from the count.
+  const pair = raw.match(
+    /^([一二两三四五六七八九十百千零]*[十百千])?([一二两三四五六七八九])([一二两三四五六七八九])([十百千]?)$/,
+  )
+  if (!pair) return
+  const [, prefix = "", first, second, scale] = pair
+  const a = quantityNumber(prefix + first + scale)
+  const b = quantityNumber(prefix + second + scale)
+  return a === b ? [] : [Math.min(a, b), Math.max(a, b)]
+}
+
+export type FoodQuantity = {
+  food: CatalogFood
+  phrase: string
+  unit: string
+  choices: number[]
+}
+function pendingQuantity(
+  food: CatalogFood,
+  amount: RegExpMatchArray | undefined,
+  name: string,
+): FoodQuantity | undefined {
+  if (!amount) return
+  const unit = amount[2]?.toLowerCase() || ""
+  const choices = rangeChoices(amount[1], unit)
+  // Ask for the total number of pieces. A reference weight for one dumpling
+  // cannot tell us how many are in a restaurant serving.
+  const servingOfPieces =
+    /^[大小]?份$/.test(unit) && food.measure !== "份" && aliases.get(name)?.unit === "个"
+  if (!servingOfPieces && !choices) return
+  return {
+    food,
+    phrase: amount[0] + name,
+    unit: servingOfPieces ? "个" : unit || food.unit,
+    choices: servingOfPieces ? [] : (choices ?? []),
+  }
+}
+function clarifiesServing(unit: string | undefined, nextUnit: string, food?: CatalogFood) {
+  return (
+    /^[大小]?份$/.test(unit || "") &&
+    (weightUnits.test(nextUnit) || (/^[个只颗枚]$/.test(nextUnit) && food?.unit === "个"))
+  )
+}
+export function resolveQuantity(pending: FoodQuantity, qty: number, unit = pending.unit) {
+  const item = measuredServing(pending.food, qty, unit)
+  if (item.g > 0 && item.g <= 10000 && Number.isFinite(item.g)) return item
+}
 export function serving(food: CatalogFood, amount?: RegExpMatchArray): Serving {
-  const qty = amount ? Number(numbers(amount[1].replace(/^半$/, "0.5"))) : 1
-  const unit = amount?.[2]?.toLowerCase() || ""
+  return measuredServing(food, amount ? quantityNumber(amount[1]) : 1, amount?.[2]?.toLowerCase() || "")
+}
+function measuredServing(food: CatalogFood, qty: number, unit: string): Serving {
   const grams = round(gramsFor(food, qty, unit))
   const unitLabel = unit || qty < 15 ? pretty(qty, 2) + (unit || food.unit) : ""
   return {
@@ -136,7 +206,8 @@ export function estimatedServing(item: FoodItem, phrase?: string): Serving {
   if (!phrase || !phrase.includes(item.name)) return recall(item)
   const remaining = phrase.replace(item.name, "")
   const amount = [...remaining.matchAll(boundaries)]
-  if (amount.length !== 1 || weightUnits.test(amount[0][2])) return recall(item)
+  if (amount.length !== 1 || weightUnits.test(amount[0][2]) || rangeChoices(amount[0][1], amount[0][2]))
+    return recall(item)
   const guess = serving(recall(item).food, amount[0])
   if (!(guess.g > 0) || !guess.unitLabel) return recall(item)
   return recall({ ...item, portion: guess.unitLabel + " · 约" + item.portion })
@@ -150,9 +221,12 @@ function standardServing(food: CatalogFood, saved?: Serving) {
   const multiplier = label[2] === "大" ? 1.5 : label[2] === "小" ? 0.7 : 1
   return { ...saved.food, unit: label[3], grams: saved.g / (Number(label[1]) * multiplier) }
 }
+export function servingUnit(food: CatalogFood) {
+  return food.measure === "份" ? food.unit : food.measure || "g"
+}
 export function calculate(item: Serving): FoodItem {
   const { g, food, unitLabel, guessed } = item
-  const size = pretty(g) + (food.measure || "g")
+  const size = pretty(g) + servingUnit(food)
   if (item.original && item.g === item.food.grams) {
     const { name, portion, kcal, protein, fiber, carbs, fat, estimated, custom } = item.original
     return { name, portion, kcal, protein, fiber, carbs, fat, estimated, custom }
@@ -172,9 +246,10 @@ export function calculate(item: Serving): FoodItem {
 // Keep a previously logged serving intact, including unknown macronutrients.
 // A free-form portion without a weight can only be scaled in portions.
 export function recall(item: FoodItem): Serving {
+  const size = servingSize(item.portion)
   const found = item.portion.match(/(\d+(?:\.\d+)?)\s*(g|克|ml|毫升|份)\s*$/i)
-  const grams = Number(found?.[1]) || 1
-  const unit = found?.[2].toLowerCase()
+  const grams = size?.value || Number(found?.[1]) || 1
+  const unit = size?.unit || found?.[2].toLowerCase()
   const measure = unit === "ml" || unit === "毫升" ? "ml" : unit === "g" || unit === "克" ? undefined : "份"
   const per100 = (x: number) => (100 * x) / grams
   const { name, kcal, protein, fiber, carbs, fat, custom, estimated } = item
@@ -184,7 +259,7 @@ export function recall(item: FoodItem): Serving {
       name,
       names: [name],
       grams,
-      unit: measure === "ml" ? "杯" : "份",
+      unit: measure === "ml" ? "杯" : measure === "份" && unit ? unit : "份",
       measure,
       kcal: per100(kcal),
       protein: per100(protein),
@@ -296,8 +371,9 @@ export function canEstimate(missing: string[]) {
     missing.every((part) => part.length <= 80 && !excluded.test(part) && !/请核对|原餐没有/.test(part))
   )
 }
-export function parseFood(s: string, personal: FoodItem[] = []) {
+export function parseFood(s: string, personal: LoggedFood[] = []) {
   const items: Serving[] = [],
+    pending: FoodQuantity[] = [],
     unknown: string[] = []
   const normalized = s
     .normalize("NFKC")
@@ -339,17 +415,18 @@ export function parseFood(s: string, personal: FoodItem[] = []) {
       (_, n: string, u: string) => String(Number(numbers(n)) + 0.5) + u,
     )
     .replace(/(\d+)\s*(?:个|只)?\s*半(?=[碗盒杯个])/g, (_, q) => String(+q + 0.5))
-    .replace(
-      /([一二三四五六七八九十两半]+)两(?![百千十个份只杯片克斤])/g,
-      (_, n: string) => (n === "半" ? "0.5" : numbers(n)) + "两",
-    )
+    .replace(new RegExp(`([一二三四五六七八九十两半]+)两(?![百千十]|${measure})`, "gi"), (_, n: string) => {
+      const range = rangeChoices(n, "两")
+      return (range?.length ? range.join("到") : quantityNumber(n)) + "两"
+    })
   const { text: input, drinksByToken } = extractDrinks(normalized)
   const labels = new Map<string, Serving>()
   // Only compile aliases which are actually present in this short utterance.
   const names = new Map<string, CatalogFood>()
   for (const [n, f] of aliases) if (input.includes(n) && (n.length > 1 || f.id < 9400000)) names.set(n, f)
   const drinkNames = new Set([...drinksByToken.values()].map((f) => f.name.normalize("NFKC").toLowerCase()))
-  for (const f of personal) {
+  for (const saved of personal) {
+    const f = saved.labelBasis || saved
     const key = f.name.normalize("NFKC").toLowerCase()
     const n = (aliases.get(key)?.name || f.name).normalize("NFKC").toLowerCase()
     if (
@@ -395,7 +472,9 @@ export function parseFood(s: string, personal: FoodItem[] = []) {
       const rest = leftOver(gap.replace(amounts, ""))
       if (rest) partial = true
       for (const q of qs) {
-        if (i > 0 && !portions[i - 1]) portions[i - 1] = q
+        if (i < hits.length && clarifiesServing(portions[i]?.[2], q[2], names.get(hits[i][0])))
+          portions[i] = q
+        else if (i > 0 && !portions[i - 1]) portions[i - 1] = q
         else if (i < hits.length && !portions[i]) portions[i] = q
         else if (
           i === hits.length &&
@@ -403,7 +482,7 @@ export function parseFood(s: string, personal: FoodItem[] = []) {
           /^[大小]?(个|颗|份|只|枚|杯|碗|包|瓶|袋|盒|片|条|块|勺|盘|碟|串|道)$/.test(
             portions[i - 1]?.[2] || "",
           ) &&
-          weightUnits.test(q[2])
+          (weightUnits.test(q[2]) || clarifiesServing(portions[i - 1]?.[2], q[2], names.get(hits[i - 1][0])))
         )
           portions[i - 1] = q
         else unknown.push(q[0])
@@ -418,13 +497,19 @@ export function parseFood(s: string, personal: FoodItem[] = []) {
     hits.forEach((hit, i) => {
       const food = names.get(hit[0])!
       const saved = labels.get(food.name.normalize("NFKC").toLowerCase())
-      const amount = saved && !portions[i] ? saved : serving(standardServing(food, saved), portions[i])
+      const standard = standardServing(food, saved)
+      const ask = pendingQuantity(standard, portions[i], hit[0].match(/[\ue000-\uf8ff]/) ? food.name : hit[0])
+      if (ask) {
+        pending.push(ask)
+        return
+      }
+      const amount = saved && !portions[i] ? saved : serving(standard, portions[i])
       if (!Number.isFinite(amount.g) || amount.g <= 0 || amount.g > 10000)
         unknown.push(food.name + (portions[i]?.[0] || ""))
       else items.push(amount)
     })
   }
-  return { items, unknown }
+  return { items, unknown, pending }
 }
 export function mealPreview(foods: Food[], date: string, items: FoodItem[], editing?: string) {
   return totals([...foods.filter((e) => e.date === date && e.id !== editing), ...items])

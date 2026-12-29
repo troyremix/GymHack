@@ -1,5 +1,6 @@
 "use client"
 import { useMemo, useState, useEffect } from "react"
+import "./food-quantities.css"
 import {
   Beef,
   Calculator,
@@ -40,9 +41,23 @@ import {
   lookupFood,
   nutritionNotes,
   recall,
+  resolveQuantity,
   serving,
+  servingUnit,
+  type FoodQuantity,
   type Serving,
 } from "../lib/nutrition"
+import {
+  editFood,
+  foodForLog,
+  foodForm,
+  fromDraft,
+  fromMacros,
+  hasValue,
+  manualFood,
+  portionIssue,
+  type FoodForm,
+} from "../lib/food-portion"
 import { estimateQuestion, readEstimates } from "../lib/meal-paste"
 import { suggestMeals, understandMeal } from "../lib/meals"
 import type { Patch } from "../lib/journal"
@@ -502,36 +517,18 @@ export function FoodPage() {
   )
 }
 
-type FoodDraft = Record<Exclude<keyof FoodItem, "estimated" | "custom">, string>
-function asDraft(item?: FoodItem): FoodDraft {
-  return {
-    name: item?.name || "",
-    portion: item?.portion || "",
-    kcal: item?.kcal.toString() ?? "",
-    protein: item?.protein.toString() ?? "",
-    fiber: item?.fiber.toString() ?? "",
-    carbs: item?.carbs?.toString() ?? "",
-    fat: item?.fat?.toString() ?? "",
-  }
-}
-const hasValue = (v: string) => v !== "" && Number.isFinite(Number(v))
-function fromMacros(d: FoodDraft) {
-  return [d.protein, d.carbs, d.fat].every(hasValue)
-    ? round(4 * Number(d.protein) + 4 * Number(d.carbs) + 9 * Number(d.fat))
-    : undefined
-}
-function fromDraft(d: FoodDraft): FoodItem {
-  return {
-    name: d.name.trim(),
-    portion: d.portion.trim() || "1份",
-    kcal: hasValue(d.kcal) ? Number(d.kcal) : (fromMacros(d) ?? 0),
-    protein: parseFloat(d.protein) || 0,
-    fiber: parseFloat(d.fiber) || 0,
-    carbs: hasValue(d.carbs) ? Number(d.carbs) : undefined,
-    fat: hasValue(d.fat) ? Number(d.fat) : undefined,
-  }
-}
-function DraftFields({ draft, update }: { draft: FoodDraft; update: (d: FoodDraft) => void }) {
+function DraftFields({
+  form,
+  set,
+  manual,
+}: {
+  form: FoodForm
+  set: (next: FoodForm) => void
+  manual?: boolean
+}) {
+  const { draft } = form
+  const update = (next: FoodForm["draft"]) => set(editFood(form, next))
+  const issue = portionIssue(form)
   return (
     <>
       <div className="fields pair">
@@ -554,6 +551,24 @@ function DraftFields({ draft, update }: { draft: FoodDraft; update: (d: FoodDraf
           />
         </label>
       </div>
+      {issue ? (
+        <div className="soft-note warning" role="status">
+          {issue}
+          {form.review && !portionIssue({ ...form, review: false }) && (
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => set({ ...form, basis: draft, review: false })}
+            >
+              已核对本份营养
+            </button>
+          )}
+        </div>
+      ) : form.basis && draft.portion !== form.basis.portion ? (
+        <small className="subtle" role="status">
+          已按新份量折算本次营养
+        </small>
+      ) : null}
       <div className="fields three">
         <Numeric
           label="热量"
@@ -586,6 +601,16 @@ function DraftFields({ draft, update }: { draft: FoodDraft; update: (d: FoodDraf
           set={(v) => update({ ...draft, fat: v })}
         />
       </div>
+      {manual && form.changed && !issue && (
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={form.remember}
+            onChange={(e) => set({ ...form, remember: e.target.checked })}
+          />
+          记为个人营养标签，下次同名食物沿用
+        </label>
+      )}
       <p className="subtle">
         按整份填写。蛋白质、碳水和脂肪都填好后，热量留空可自动折算。未填的碳水和脂肪标为未知，蛋白质和纤维留空按
         0 计。
@@ -602,18 +627,20 @@ function LabelEdit({
   apply: (i: Serving) => void
   cancel: () => void
 }) {
-  const [d, set] = useState(() =>
-    initial.kcal || initial.fiber || initial.protein
-      ? asDraft(initial)
-      : { ...asDraft(initial), kcal: "", protein: "", fiber: "" },
-  )
+  const [form, set] = useState(() => {
+    if (initial.kcal || initial.fiber || initial.protein) return foodForm(initial)
+    const blank = foodForm()
+    return { ...blank, draft: { ...blank.draft, name: initial.name, portion: initial.portion } }
+  })
+  const d = form.draft
   const valid =
+    !portionIssue(form) &&
     !!d.name.trim() &&
     (hasValue(d.kcal) || fromMacros(d) !== undefined) &&
     [d.kcal, d.protein, d.fiber, d.carbs, d.fat].every((n) => !n || (hasValue(n) && Number(n) >= 0))
   return (
     <div className="stack tight label-edit">
-      <DraftFields draft={d} update={set} />
+      <DraftFields form={form} set={set} />
       <div className="inline-actions">
         <button className="text-btn" onClick={cancel}>
           取消
@@ -621,7 +648,10 @@ function LabelEdit({
         <button
           className="btn neutral"
           disabled={!valid}
-          onClick={() => apply(recall({ ...fromDraft(d), custom: true }))}
+          onClick={() => {
+            const label = { ...fromDraft(d), custom: true }
+            apply({ ...recall(label), confirmedLabel: label })
+          }}
         >
           使用标签数值
         </button>
@@ -658,7 +688,7 @@ function PortionEditor({
         cancel={() => editLabel(false)}
       />
     )
-  const measure = item.food.measure || "g"
+  const measure = servingUnit(item.food)
   return (
     <div className="portion">
       <button
@@ -677,7 +707,7 @@ function PortionEditor({
       </button>
       <div className="portion-input">
         <input
-          aria-label={f.name + (measure === "ml" ? "毫升" : measure === "份" ? "份数" : "克数")}
+          aria-label={f.name + (measure === "ml" ? "毫升" : measure === "g" ? "克数" : "份数")}
           inputMode="decimal"
           value={v}
           onFocus={(e) => e.target.select()}
@@ -721,7 +751,7 @@ function Ideas({
         <button key={i} className="idea-pick" onClick={() => pick(items)}>
           <span>
             <strong>
-              {items.map((it) => it.food.name + " " + pretty(it.g) + (it.food.measure || "g")).join(" ＋ ")}
+              {items.map((it) => it.food.name + " " + pretty(it.g) + servingUnit(it.food)).join(" ＋ ")}
             </strong>
             <small>
               约 {pretty(sum.kcal, 0)} 千卡 · 蛋白质 {pretty(sum.protein)} g · 纤维 {pretty(sum.fiber)} g
@@ -753,6 +783,62 @@ function Ideas({
     </div>
   )
 }
+function QuantityReview({ item, apply }: { item: FoodQuantity; apply: (value?: Serving) => void }) {
+  const [custom, setCustom] = useState(false)
+  const [input, setInput] = useState("")
+  const { unit, food, phrase } = item
+  const weight = food.measure === "ml" ? "毫升" : "克"
+  const options = item.choices.filter((n) => resolveQuantity(item, n))
+  const units = food.measure === "份" || /^(?:克|g|ml|毫升)$/i.test(unit) ? [unit] : [unit, weight]
+  return (
+    <div className="quantity-review" role="group" aria-label={phrase + "请确认份量"}>
+      <div>
+        <strong>{phrase}</strong>
+        <small>请确认份量</small>
+        <button type="button" aria-label={"移除" + phrase} onClick={() => apply()}>
+          <X size={17} />
+        </button>
+      </div>
+      {options.length > 0 && (
+        <div>
+          {options.map((n, i) => (
+            <button type="button" key={i} onClick={() => apply(resolveQuantity(item, n))}>
+              {n} {unit}
+            </button>
+          ))}
+          {!custom && (
+            <button type="button" onClick={() => setCustom(true)}>
+              自填
+            </button>
+          )}
+        </div>
+      )}
+      {(custom || !options.length) && (
+        <div>
+          <input
+            aria-label={food.name + "数量"}
+            placeholder="实吃总量"
+            inputMode="decimal"
+            value={input}
+            onChange={(e) => {
+              const next = e.target.value.replace(",", ".")
+              if (/^\d{0,5}(?:\.\d{0,2})?$/.test(next)) setInput(next)
+            }}
+          />
+          {units.map((u) => {
+            const serving = resolveQuantity(item, Number(input), u)
+            return (
+              <button type="button" key={u} disabled={!serving} onClick={() => apply(serving)}>
+                按{u === "g" ? "克" : u === "ml" ? "毫升" : u}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function AskForEstimate({ missing }: { missing: string[] }) {
   const [copy, change] = useState<"ready" | "copied" | "manual">("ready")
   const prompt = estimateQuestion(missing)
@@ -810,18 +896,20 @@ export function FoodPanel({
   const [mode, changeMode] = useState<"快速估算" | "手动填写">(
     entry || initial || protein ? "手动填写" : "快速估算",
   )
-  const [draft, update] = useState<FoodDraft>(() =>
-    asDraft(
+  const [form, setForm] = useState(() =>
+    foodForm(
       entry ||
         initial ||
         (protein ? { name: "蛋白质补充", kcal: 0, protein: 0, fiber: 0, portion: "1份" } : undefined),
     ),
   )
+  const { draft } = form
   const [grams, updateGrams] = useState("")
   const [text, setText] = useState("")
   const [servings, changeServings] = useState<Serving[]>([])
   const [editingLabel, editLabel] = useState(-1)
   const [unknown, unresolved] = useState<string[]>([])
+  const [pending, setPending] = useState<(FoodQuantity & { position: number })[]>([])
   const [accepted, accept] = useState(false)
   const [issue, setIssue] = useState("")
   const recipes = useMemo(() => byKind(entries, "recipe"), [entries])
@@ -841,10 +929,14 @@ export function FoodPanel({
       })
       .slice(0, 5)
   }, [entries])
-  const search = servings.length && !unknown.length ? [] : lookupFood(text)
+  const search = pending.length || (servings.length && !unknown.length) ? [] : lookupFood(text)
   function pasteEstimates(s: string) {
     const result = readEstimates(s)
     if (!result) return false
+    if (pending.length) {
+      setIssue("请先确认份量，再粘贴营养明细。")
+      return true
+    }
     if (!result.items) {
       setIssue(result.error)
       return true
@@ -858,7 +950,13 @@ export function FoodPanel({
       setIssue("明细里有已列出的菜，请先核对，避免重复记录。")
       return true
     }
-    const merged = [...servings, ...incoming.map((item, i) => estimatedServing(item, unknown[i]))]
+    const merged = [
+      ...servings,
+      ...incoming.map((item, i) => {
+        const serving = estimatedServing(item, unknown[i])
+        return { ...serving, confirmedLabel: serving.original }
+      }),
+    ]
     changeServings(merged.map((item) => ({ ...item, picked: true })))
     setText("")
     unresolved([])
@@ -882,6 +980,7 @@ export function FoodPanel({
     if (r.issue) setIssue(r.issue)
     fix(false)
     changeServings((prev) => [...prev.filter((p) => p.picked), ...r.items])
+    setPending((r.pending || []).map((item, position) => ({ ...item, position })))
     unresolved(r.unknown)
     accept(false)
   }
@@ -901,8 +1000,9 @@ export function FoodPanel({
   const customKcal = manualKcal && hasValue(draft.kcal)
   const autoKcal = round(proteinAmount * 4)
   const hasExtraEnergy = customKcal && Number(draft.kcal) !== autoKcal
+  const invalidPortion = !quick && !onlyProtein && !!portionIssue(form)
   const items: FoodItem[] = quick
-    ? servings.map(calculate)
+    ? servings.map((s) => foodForLog(calculate(s), s.confirmedLabel))
     : [
         onlyProtein
           ? {
@@ -914,7 +1014,7 @@ export function FoodPanel({
               fat: hasExtraEnergy ? undefined : 0,
               kcal: customKcal ? Number(draft.kcal) : autoKcal,
             }
-          : { ...fromDraft(draft), custom: true, estimated: false },
+          : manualFood(form, entry),
       ]
   const sum = totals(items)
   const allFoods = useMemo(() => byKind(entries, "food"), [entries])
@@ -923,6 +1023,8 @@ export function FoodPanel({
   const left = remainingKcal(goal.kcal, projected.kcal)
   const need = round(goal.protein - round(projected.protein))
   async function submit() {
+    if (invalidPortion) return
+    if (quick && pending.length) return
     if (quick && servings.some((s) => !(s.g > 0 && s.g <= 10000))) {
       setIssue("请检查各项份量")
       return
@@ -976,25 +1078,36 @@ export function FoodPanel({
       footer={
         <>
           <ErrorMsg message={issue} />
-          {!!items.length && (
+          {!!items.length && !invalidPortion && (
             <div className="meal-preview">
               <div className="sum-line">
                 <strong>{pretty(sum.kcal, 0)} 千卡</strong>
                 <span>蛋白质 {pretty(sum.protein)} g</span>
                 <span>纤维 {pretty(sum.fiber)} g</span>
               </div>
-              {(sum.kcal > 0 || sum.protein > 0) && validDay(when) && when <= today && (
-                <p>
-                  记入后 · {left < 0 ? "超出" : "还剩"} {Math.abs(left)} 千卡 ·{" "}
-                  {need > 0 ? "蛋白质还差 " + pretty(need) + " g" : "蛋白质已达标"}
-                </p>
+              {quick && pending.length > 0 ? (
+                <p>当前小计 · 另有 {pending.length} 项待确认份量</p>
+              ) : (
+                (sum.kcal > 0 || sum.protein > 0) &&
+                validDay(when) &&
+                when <= today && (
+                  <p>
+                    记入后 · {left < 0 ? "超出" : "还剩"} {Math.abs(left)} 千卡 ·{" "}
+                    {need > 0 ? "蛋白质还差 " + pretty(need) + " g" : "蛋白质已达标"}
+                  </p>
+                )
               )}
             </div>
           )}
           <Submit
             disabled={
-              quick &&
-              (!servings.length || editingLabel >= 0 || fixUnknown || (!!unknown.length && !accepted))
+              invalidPortion ||
+              (quick &&
+                (!servings.length ||
+                  pending.length > 0 ||
+                  editingLabel >= 0 ||
+                  fixUnknown ||
+                  (!!unknown.length && !accepted)))
             }
             onClick={submit}
           >
@@ -1071,10 +1184,21 @@ export function FoodPanel({
                 ))}
               </div>
             )}
+            {pending.map((item) => (
+              <QuantityReview
+                key={item.phrase + "-" + item.position}
+                item={item}
+                apply={(value) => {
+                  setIssue("")
+                  setPending((prev) => prev.filter((q) => q !== item))
+                  if (value) changeServings((prev) => [...prev, value])
+                }}
+              />
+            ))}
             {!!unknown.length && (
               <div className="soft-note warning missing-food">
                 <strong>未计入 · {unknown.join("、")}</strong>
-                {!fixUnknown && canEstimate(unknown) && (
+                {!pending.length && !fixUnknown && canEstimate(unknown) && (
                   <AskForEstimate missing={unknown} key={unknown.join("|")} />
                 )}
                 {fixUnknown ? (
@@ -1199,7 +1323,7 @@ export function FoodPanel({
                 </div>
               </div>
             )}
-            {!!recent.length && !servings.length && (
+            {!!recent.length && !servings.length && !pending.length && (
               <div className="stack tight">
                 <small className="subtle">最近吃过 · 点击复用份量</small>
                 <div className="chips">
@@ -1208,7 +1332,8 @@ export function FoodPanel({
                       className="chip"
                       key={f.name}
                       onClick={() => {
-                        update(asDraft(f))
+                        setForm(foodForm(f))
+                        setIssue("")
                         changeMode("手动填写")
                       }}
                     >
@@ -1242,7 +1367,7 @@ export function FoodPanel({
               value={manualKcal ? draft.kcal : pretty(autoKcal)}
               set={(v) => {
                 setManualKcal(true)
-                update({ ...draft, kcal: v })
+                setForm({ ...form, draft: { ...draft, kcal: v } })
               }}
             />
             <p className="soft-note">
@@ -1250,7 +1375,7 @@ export function FoodPanel({
             </p>
           </>
         ) : (
-          <DraftFields draft={draft} update={update} />
+          <DraftFields form={form} set={setForm} manual />
         )}
         <DateField
           value={when}

@@ -1,6 +1,6 @@
 import { type Food, type FoodItem, type Of, totals } from "./model"
 import { round, shift } from "./date"
-import { calculate, foods, parseFood, recall, type Serving } from "./nutrition"
+import { calculate, foods, parseFood, recall, type FoodQuantity, type Serving } from "./nutrition"
 import type { Goals } from "./targets"
 const meals: Record<string, Food["meal"]> = {
   早饭: "早餐",
@@ -19,9 +19,16 @@ const meals: Record<string, Food["meal"]> = {
   夜宵: "加餐",
 }
 const mealRE = /早餐|早饭|早上|今早|今晚|午餐|午饭|中午|晚餐|晚饭|晚上|加餐|宵夜|夜宵/
-type Result = { items: Serving[]; unknown: string[]; meal?: Food["meal"]; from?: string; issue?: string }
+type Result = {
+  items: Serving[]
+  unknown: string[]
+  pending?: FoodQuantity[]
+  meal?: Food["meal"]
+  from?: string
+  issue?: string
+}
 const compact = (s: string) => s.normalize("NFKC").trim().toLowerCase()
-function change(items: Serving[], raw: string, history: Food[], unknown: string[]) {
+function change(items: Serving[], raw: string, history: Food[], unknown: string[], pending: FoodQuantity[]) {
   const s = raw.trim().replace(/^饭(?=减半|少一半|少半碗|不要|去掉)/, "米饭")
   if (!s) return
   const minus = /^(?:减掉?|少了?|去掉?|不要|不加|拿掉|不吃|删掉)/.test(s)
@@ -39,7 +46,12 @@ function change(items: Serving[], raw: string, history: Food[], unknown: string[
   const parsed = parseFood(target, history)
   if (!minus && !half && !drop && !replace) {
     items.push(...parsed.items)
+    pending.push(...parsed.pending)
     unknown.push(...parsed.unknown)
+    return
+  }
+  if (parsed.pending.length) {
+    unknown.push(raw + "（请核对调整数量）")
     return
   }
   const part = parsed.items[0]
@@ -139,13 +151,14 @@ export function understandMeal(
   }
   const items = source.map(recall)
   const unknown: string[] = []
+  const pending: FoodQuantity[] = []
   for (const raw of tail
     .replace(/^一样/, "")
     .replace(/(减半|少一半|不要了?)(?=再?加|少|去掉)/g, "$1,")
     .split(/[,，。；;、+\n]|(?:再加|另外加|再来)/)) {
-    change(items, raw, history, unknown)
+    change(items, raw, history, unknown, pending)
   }
-  return { items, unknown, meal, from }
+  return { items, unknown, pending, meal, from }
 }
 
 const avoidGroups: Record<string, RegExp> = {

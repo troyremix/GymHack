@@ -1,0 +1,45 @@
+.quantity-review {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 12px;
+  border-radius: 14px;
+  background: #fbf3df;
+  font-size: 0.9375rem;
+}
+.quantity-review > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.quantity-review strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.quantity-review small {
+  color: #80511b;
+  font-size: 0.84rem;
+}
+.quantity-review button {
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--pine);
+}
+.quantity-review > div:first-child button {
+  margin-right: -10px;
+}
+.quantity-review > div:not(:first-child) button {
+  flex: 1;
+  background: var(--paper);
+  border: 1px solid #dccca9;
+  border-radius: 10px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.quantity-review input {
+  flex: 1.5;
+  width: 0;
+  min-height: 44px;
+  padding-inline: 8px;
+  font-size: 1rem;
+}

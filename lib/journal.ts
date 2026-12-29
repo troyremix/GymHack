@@ -5,6 +5,7 @@ import {
   newRevision,
   sizeBytes,
   type Entry,
+  type Workout,
   type Change,
   type RemotePage,
   type Row,
@@ -22,7 +23,14 @@ interface JournalDB extends DBSchema {
 export type SyncState = "opening" | "syncing" | "synced" | "offline" | "signIn" | "error" | "unavailable"
 export type JournalState = { entries: Entry[]; sync: SyncState; count: number; last: number }
 export const initialState: JournalState = { entries: [], sync: "opening", count: 0, last: 0 }
-export type Patch = { entry: Entry; remove?: boolean; blob?: Blob }
+export type Patch = { entry: Entry; remove?: boolean; blob?: Blob; expectedWorkout?: Workout }
+// A receipt can stay open through a sync or an edit in another tab.
+// Compare the flat workout fields, including optional flags, independent of key order.
+export function sameWorkout(current: Entry | null | undefined, expected: Workout) {
+  if (current?.kind !== "workout") return false
+  const keys = Object.keys({ ...current, ...expected }) as (keyof Workout)[]
+  return keys.every((key) => current[key] === expected[key])
+}
 export type Save = (items: Patch[]) => Promise<void>
 type Transport = (input: string, opts: RequestInit) => Promise<Response>
 
@@ -121,6 +129,8 @@ export class Journal {
         const previous = await Promise.all(chunk.map((p) => table.get(p.entry.id)))
         const changes = chunk.map((p, i) => {
           const id = p.entry.id
+          if (p.expectedWorkout && !sameWorkout(previous[i]?.data, p.expectedWorkout))
+            throw new Error("这组训练已变更，请在训练记录中核对")
           const change = changeSchema.parse({
             id,
             rev: newRevision(previous[i]?.rev),

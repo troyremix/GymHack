@@ -427,3 +427,24 @@
     display: none;
   }
 }
+
+.receipt-actions {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  max-width: 320px;
+}
+.receipt-actions .text-btn {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 14px;
+  background: var(--soft);
+}
+.receipt-actions .text-btn:first-child {
+  background: var(--mist);
+}
+.speech-input:has(.receipt-actions) .mic-disc {
+  width: 66px;
+  height: 66px;
+  margin-block: 12px 6px;
+}

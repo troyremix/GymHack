@@ -1,10 +1,35 @@
 import { exerciseNames, similar } from "./exercises"
 import { kilograms, numbers } from "./numerals"
-import { parseWorkout, workoutsFromSpeech, type SpeechResult } from "./voice"
-import { makeWorkout, type Workout, type SetInput } from "./model"
-import { restSeconds } from "./training"
+import { parseWorkout, workoutsFromSpeech, workoutSpeech, relativeLoad, type SpeechResult } from "./voice"
+import type { Workout, SetInput } from "./model"
+import { round, uid } from "./date"
 
-export type Spoken = SpeechResult & { edit?: Workout; rest?: number; context?: string }
+export type Spoken = SpeechResult & {
+  edit?: Workout
+  rest?: number
+  restOnly?: boolean
+  context?: string
+  undo?: { target?: SetInput }
+}
+// The UI still has to match the last reversible write and ask for confirmation.
+// A partial, ambiguous or negated undo request must never become a new set.
+function undoCommand(value: string, date: string, today: string, personal: string[]): Spoken {
+  const result: Spoken = { date, items: [], review: "请核对要撤销的上一条训练记录" }
+  if (/^(?:上一组|上组|刚才那组|刚刚那组|最后一组|上一条)?$/.test(value)) return { ...result, undo: {} }
+  const parsed = parseWorkout(value, date, undefined, today, personal)
+  const target = parsed.items[0]
+  const quantities = numbers(value.replace(exerciseNames(personal), ""))
+  if (
+    /^(?:\d+(?:\.\d+)?(?:公斤|kg|斤|磅|lbs?))?(?:\d+组)?\d+(?:次|个|下|秒|分钟)$/i.test(quantities) &&
+    !parsed.review &&
+    parsed.date === date &&
+    parsed.items.length === 1 &&
+    target.kg !== null &&
+    target.reps
+  )
+    return { ...result, undo: { target } }
+  return { ...result, review: "没有撤销记录。请说「撤销上一组」或完整的动作、重量和次数" }
+}
 export function interpret(
   raw: string,
   date: string,
@@ -15,22 +40,29 @@ export function interpret(
 ): Spoken {
   const sameDay = rows.filter((w) => w.date === date).sort((a, b) => b.created - a.created)
   const last = sameDay[0]
-  const text = raw
-    .normalize("NFKC")
-    .trim()
-    .replace(/[\s,。!！、]+/g, "")
-    .replace(/組/g, "组")
   const blocked = (review: string): Spoken => ({ date, items: [], review })
+  const undo = raw
+    .normalize("NFKC")
+    .replace(/[\s,。!、]+/g, "")
+    .match(/^(?:请|帮我)?(?:撤销|撤回)(.*)$/)
+  if (undo) return undoCommand(undo[1], date, today, personal)
+  const speech = workoutSpeech(raw)
+  if (speech.blocked) return blocked(speech.blocked)
+  const text = speech.text.replace(/[\s,。!、]+/g, "")
+  const { rest, reserve } = speech
+  if (!text && rest && reserve === undefined) return { date, items: [], review: "", restOnly: true, rest }
   const change =
     /上一组|上组|前一组|刚才那组|刚刚那组|那一组|改(?:为|成|一下|下)|更正|说错|纠正|记错|不对|^(?:刚才|刚刚)(?:其实|实际|是|只|做了|那组|这组|[0-9一二三四五六七八九十两])/.test(
       text,
     )
+  const normalized = numbers(text)
+  const repeat = normalized.match(/^(?:再来|再做了?|又做了?|继续|再加|加|再记|同样的?)(\d+)组$/)
   const follow =
-    /^(?:这组|这一组|下一组|下组|又做了?|再做了?|继续|第[0-9一二三四五六七八九十两]+组|再来一组|同样重量|还是|再记一组)/.test(
-      text,
+    repeat ||
+    /^(?:这组|这1组|下1组|下组|又做了?|再做了?|继续|第\d+组|再来1组|同样重量|还是|再记1组|正式组|工作组|\d+(?:个|次|下)$)/.test(
+      normalized,
     )
   const names = [...text.matchAll(exerciseNames(personal))]
-  const rest = restSeconds(text)
   const stale = !last || now - last.created > 60 * 60 * 1000 || date !== today
   const review = stale ? "请确认是这天的上一组" : last?.warmup ? "上一组是热身，请核对" : ""
   if (change && (!/^(?:刚才|刚刚)/.test(text) || !names.length || /那组|改成|改为|其实|更正/.test(text))) {
@@ -60,23 +92,87 @@ export function interpret(
     const caution = unit !== last.unit || (kg || 0) > 500 || (!!reps && reps > 150 && unit === "次")
     return {
       date,
-      items: [{ name: last.name, kg, reps, sets: 1, unit, planItem: last.planItem, warmup: last.warmup }],
+      items: [
+        {
+          name: last.name,
+          kg,
+          reps,
+          sets: 1,
+          unit,
+          planItem: last.planItem,
+          warmup: last.warmup,
+          reserve: !last.warmup && unit === "次" && kg ? (reserve ?? last.reserve) : undefined,
+        },
+      ],
       edit: last,
       review:
         review || (caution ? "请核对单位或数字" : last.sets > 1 ? "只修改最后一组，其余组保持原样" : ""),
     }
   }
+  const relative = normalized.match(relativeLoad)
+  if (relative) {
+    const uncertain = blocked("请直接说出这组的总重量和次数")
+    if (
+      !last ||
+      stale ||
+      last.warmup ||
+      !last.kg ||
+      last.unit !== "次" ||
+      /哑铃|单侧|单手|单边|单只|每侧|每只|每手|每边|两边|加片/.test(last.name + text)
+    )
+      return uncertain
+    if (names.length > 1 || (names.length && !similar(names[0][0], last.name))) return uncertain
+    const detail = numbers(text.replace(exerciseNames(personal), ""))
+      .replace(relativeLoad, "")
+      .match(/^(?:这组|这1组|下1组|下组|重量|再)?(?:做了?|来)?(\d+)(?:次|个|下)$/)
+    if (!detail) return uncertain
+    const amount = kilograms(+relative[2], relative[3])
+    const sign = relative[1] === "加" ? 1 : -1
+    const kg = round(last.kg + sign * amount, 2)
+    if (!amount || kg <= 0 || kg > 2000) return uncertain
+    return {
+      date,
+      rest,
+      context: last.id,
+      items: [
+        {
+          name: last.name,
+          kg,
+          sets: 1,
+          reps: +detail[1],
+          unit: "次",
+          planItem: last.planItem,
+          ...(reserve ? { reserve: true } : {}),
+        },
+      ],
+      review:
+        "上组 " +
+        last.kg +
+        " kg " +
+        (sign === 1 ? "加" : "减") +
+        " " +
+        amount +
+        " kg，合计 " +
+        kg +
+        " kg，请核对",
+    }
+  }
   if (follow && !names.length) {
     if (!last) return blocked("先说出动作和重量，再说下一组")
-    const normalized = numbers(
-      text
-        .replace(/^(?:这组|这一组|下一组|下组|又做了?|再做了?|继续|再来一组|同样重量|还是|再记一组)/, "")
-        .replace(/(?:是|做了?|同样重量|还是|一样的?|也)/g, ""),
-    )
-    const next = normalized.match(
+    const sets = repeat ? Number(repeat[1]) : 1
+    if (sets < 1 || sets > 10) return blocked("请确认要重复的组数，最多一次记录 10 组")
+    const detail = repeat
+      ? ""
+      : normalized
+          .replace(
+            /^(?:这组|这1组|下1组|下组|又做了?|再做了?|继续|再来1组|同样重量|还是|再记1组|正式组|工作组)/,
+            "",
+          )
+          .replace(/(?:是|只做了?|做了?|同样重量|还是|1样的?|也)/g, "")
+    const next = detail.match(
       /^(?:第(\d+)组)?(?:(\d+(?:\.\d+)?)(公斤|kg|千克|斤|磅|lbs?))?(?:(\d+)(次|个|下|秒|分钟))?$/i,
     )
-    if (next && (next[4] || /再来一组|再记一组|下一组|这组一样/.test(text))) {
+    if (next && (next[4] || repeat || /再来1组|再记1组|下1组|这组(?:也)?1样/.test(normalized))) {
       const count = sameDay
         .filter((w) => !w.warmup && similar(w.name, last.name))
         .reduce((n, w) => n + w.sets, 0)
@@ -85,21 +181,34 @@ export function interpret(
       const unit = next[5] ? (/秒|分/.test(next[5]) ? (next[5] as SetInput["unit"]) : "次") : last.unit
       const caution =
         !!(next[1] && +next[1] !== count + 1) ||
+        kg === null ||
+        reps === null ||
         unit !== last.unit ||
         (kg || 0) > 500 ||
         (!!reps && reps > 150 && unit === "次")
       return {
         date,
-        items: [{ name: last.name, kg, sets: 1, reps, unit, planItem: last.planItem }],
+        items: [
+          {
+            name: last.name,
+            kg,
+            sets,
+            reps,
+            unit,
+            planItem: last.planItem,
+            ...(reserve && kg && unit === "次" ? { reserve: true } : {}),
+          },
+        ],
         review: review || (caution ? "请核对组序、单位和重量" : ""),
         context: last.id,
+        rest,
       }
     }
+    return blocked("请核对这一组的重量和次数，例如「这组七次」")
   }
-  const warm = /热身/.test(text)
-  const parsed = parseWorkout(raw.replace(/热身组?|暖身组?/g, ""), date, last, today, personal)
-  if (warm) parsed.items = parsed.items.map((w) => ({ ...w, warmup: true }))
-  if (last && follow && !names.length) parsed.review = parsed.review || review
+  const parsed = parseWorkout(speech, date, last, today, personal)
+  if (last && !names.length && parsed.items.some((w) => similar(w.name, last.name)))
+    return { ...parsed, rest, context: last.id, review: parsed.review || review }
   return { ...parsed, rest }
 }
 // A grouped entry may represent three sets. Split only the final set so that
@@ -107,10 +216,11 @@ export function interpret(
 export function speechEntries(parsed: Spoken, now = Date.now()): Workout[] {
   if (!parsed.edit) return workoutsFromSpeech(parsed, now)
   const prev = parsed.edit
-  const one = { ...prev, ...parsed.items[0], reserve: undefined, sets: 1 }
+  const one = { ...prev, ...parsed.items[0], sets: 1 }
+  if (one.warmup || one.unit !== "次" || !one.kg) one.reserve = undefined
   if (prev.sets === 1) return [one]
   return [
     { ...prev, sets: prev.sets - 1, reserve: undefined },
-    { ...makeWorkout(parsed.items[0], prev.date), created: prev.created + 1 },
+    { ...one, id: uid(), created: prev.created + 1 },
   ]
 }

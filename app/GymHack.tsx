@@ -336,6 +336,7 @@ export default function GymHack({ account }: { account: string }) {
   const [today, setToday] = useState("")
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
+  const [trainingUndo, setTrainingUndo] = useState<Ctx["trainingUndo"]>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
@@ -434,7 +435,10 @@ export default function GymHack({ account }: { account: string }) {
       const inverse = undo
         ? patches.map((p) => {
             const before = entries.find((e) => e.id === p.entry.id)
-            return before ? { entry: before } : { entry: p.entry, remove: true }
+            const expectedWorkout = !p.remove && p.entry.kind === "workout" ? p.entry : undefined
+            return before
+              ? { entry: before, expectedWorkout }
+              : { entry: p.entry, remove: true, expectedWorkout }
           })
         : []
       const workouts = patches.filter((p) => p.entry.kind === "workout" && !p.remove)
@@ -458,24 +462,38 @@ export default function GymHack({ account }: { account: string }) {
           seconds || restSeconds(forSet(routine, row)?.note) || restSeconds(routine?.note) || 90,
         )
       }
-      if (message)
-        setToast({
-          text: message,
-          ...(undo
-            ? {
-                action: "撤销",
-                onAction: async () => {
-                  try {
-                    await journal.save(inverse)
-                    if (timed) rest.write(rest.timer)
-                    setToast({ text: "已撤销" })
-                  } catch {
-                    setToast({ text: "撤销失败，请在记录里编辑" })
-                  }
-                },
-              }
-            : {}),
-        })
+      const revert = async () => {
+        if (lock.current || !inverse.length) return false
+        lock.current = true
+        setBusy(true)
+        try {
+          await journal.save(inverse)
+          if (timed) rest.write(rest.timer)
+          setTrainingUndo(null)
+          setToast({ text: "已撤销" })
+          return true
+        } catch {
+          setToast({ text: "撤销失败，请在记录里核对" })
+          return false
+        } finally {
+          lock.current = false
+          setBusy(false)
+        }
+      }
+      // The short-lived toast and the voice panel share one atomic undo.
+      setTrainingUndo(
+        undo && message && workouts.length && workouts.length === patches.length
+          ? {
+              workouts: byKind(
+                workouts.map((p) => p.entry),
+                "workout",
+              ),
+              message,
+              revert,
+            }
+          : null,
+      )
+      if (message) setToast({ text: message, ...(undo ? { action: "撤销", onAction: revert } : {}) })
       return true
     } catch (e) {
       const msg =
@@ -511,6 +529,7 @@ export default function GymHack({ account }: { account: string }) {
     speak,
     speech,
     rest,
+    trainingUndo,
     swap,
     showSwaps: (id) => {
       go("plan")

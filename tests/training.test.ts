@@ -66,6 +66,175 @@ test("spoken corrections change one existing set, ambiguity cannot overwrite it"
     assert.equal(p.items.length, 0)
   }
 })
+test("failed lifts, abandoned commands and voice undo never create or edit records", () => {
+  const previous = w(8, 80)
+  for (const text of [
+    "卧推100公斤没上去",
+    "卧推一百公斤上不去",
+    "卧推一百公斤没上",
+    "深蹲一百二十公斤起不来",
+    "卧推八十公斤七个，第八个是别人帮的",
+    "卧推一百公斤没能完成",
+    "卧推一百公斤顶不动",
+    "卧推一百公斤失败",
+    "卧推80公斤8次，算了",
+    "我想试试卧推100公斤",
+    "撤销卧推80公斤8次",
+    "撤销上一组",
+    "不要撤销卧推80公斤8次",
+    "卧推80公斤8个，最后一个借力",
+    "我不想记卧推80公斤8次",
+    "卧推80公斤8个，休息一分钟到两分钟",
+    "卧推80公斤8个，歇一分钟，休息两分钟",
+    "不是八个，是七个",
+  ]) {
+    const parsed = interpret(text, date, [previous], date)
+    assert.ok(parsed.review, text)
+    assert.equal(parsed.edit, undefined, text)
+    assert.deepEqual(speechEntries(parsed), [], text)
+  }
+  const undo = (text: string) => interpret(text, date, [previous], date).undo
+  assert.deepEqual(undo("撤销上一组"), {})
+  assert.deepEqual(undo("撤销卧推80公斤8次")?.target, { name: "卧推", kg: 80, sets: 1, reps: 8, unit: "次" })
+  for (const text of [
+    "不要撤销卧推80公斤8次",
+    "撤销卧推",
+    "撤销昨天卧推80公斤8次",
+    "撤销卧推80公斤8次深蹲80公斤8次",
+    "撤销卧推80公斤8次吗？",
+    "撤销卧推80公斤8次吗",
+  ])
+    assert.equal(undo(text), undefined, text)
+})
+test("reserve, rest and work phases describe the completed sets only", () => {
+  const spoken = (text: string) => interpret(text, date, [], date)
+  for (const tail of ["还能再做两个", "还有两次余力", "留两次余力", "还有余力"]) {
+    const parsed = spoken("卧推八十公斤八个，" + tail)
+    assert.equal(parsed.review, "", tail)
+    assert.equal(parsed.items.length, 1)
+    assert.equal(parsed.items[0].reserve, true)
+    assert.equal(volume(speechEntries(parsed)), 640)
+  }
+  for (const tail of ["没有余力", "没余力了", "还有零次余力"]) {
+    const parsed = spoken("卧推八十公斤八个，" + tail)
+    assert.equal(parsed.review, "", tail)
+    assert.equal(parsed.items.length, 1)
+    assert.ok(!parsed.items[0].reserve)
+  }
+  for (const text of ["歇两分钟", "休息两分钟", "歇一下120秒"]) {
+    assert.equal(spoken(text).restOnly, true, text)
+    assert.equal(spoken(text).rest, 120)
+    assert.deepEqual(speechEntries(spoken(text)), [])
+    const parsed = spoken("卧推八十公斤八次，" + text)
+    assert.equal(parsed.review, "")
+    assert.equal(parsed.rest, 120)
+    assert.ok(!parsed.restOnly)
+    assert.equal(parsed.items.length, 1)
+  }
+  for (const text of [
+    "卧推热身40公斤10次，工作组80公斤8次",
+    "暖身卧推40公斤10次，正式组80公斤8次",
+    "卧推40公斤10次热身，80公斤8次正式组",
+    "卧推40公斤热身10次，正式组卧推80公斤8次",
+  ]) {
+    const parsed = spoken(text)
+    assert.equal(parsed.review, "")
+    assert.deepEqual(
+      parsed.items.map((x) => [x.kg, !!x.warmup]),
+      [
+        [40, true],
+        [80, false],
+      ],
+    )
+    const rows = speechEntries(parsed)
+    assert.equal(volume(rows), 640)
+    assert.equal(progress(parsePlan("周一\n卧推 3×8").days[0], rows).done, 1)
+  }
+  assert.equal(spoken("卧推40公斤10次，热身深蹲60公斤8次").items[1].warmup, true)
+  assert.ok(spoken("卧推热身40公斤10次，正式组8次").review)
+})
+test("spoken shorthand, rest and repeat counts share the last-set checks", () => {
+  const previous = w(8, 80)
+  for (const text of [
+    "七个",
+    "七次",
+    "七下",
+    "这组只做了七个",
+    "这组七次，休息两分钟",
+    "这组七次，歇一分半",
+    "这组七次，还有余力",
+  ]) {
+    const parsed = interpret(text, date, [previous], date)
+    assert.equal(parsed.review, "", text)
+    assert.equal(parsed.context, previous.id)
+    assert.deepEqual(
+      parsed.items.map((x) => [x.name, x.kg, x.reps]),
+      [["卧推", 80, 7]],
+    )
+    if (text.includes("休息")) assert.equal(parsed.rest, 120)
+    if (text.includes("歇")) assert.equal(parsed.rest, 90)
+    if (text.includes("余力")) assert.equal(parsed.items[0].reserve, true)
+    assert.deepEqual(interpret(text, date, [], date).items, [])
+  }
+  for (const text of ["再来一组", "再来1组", "再来两组", "再来2组", "再记两组", "再做两组", "七个"]) {
+    const parsed = interpret(text, date, [previous], date)
+    assert.equal(parsed.context, previous.id, text)
+    assert.equal(parsed.review, "", text)
+    assert.equal(parsed.items[0].sets, /两|2/.test(text) ? 2 : 1)
+    for (const row of [
+      { ...previous, warmup: true },
+      { ...previous, created: 1 },
+    ]) {
+      assert.ok(interpret(text, date, [row], date).review, text)
+    }
+    assert.ok(interpret(text, prior, [{ ...previous, date: prior }], date).review, text)
+  }
+})
+test("relative weights require one recent matching unambiguous reference", () => {
+  const previous = w(8, 80)
+  for (const [text, expected] of [
+    ["卧推加五公斤八个", 85],
+    ["这组加两点五公斤做六个", 82.5],
+    ["降五公斤来八个", 75],
+  ] as const) {
+    const parsed = interpret(text, date, [previous], date)
+    assert.equal(parsed.items[0].kg, expected, text)
+    assert.equal(parsed.items[0].name, previous.name, text)
+    assert.equal(parsed.context, previous.id)
+    assert.match(parsed.review, /80/)
+    assert.ok(parsed.review.includes(String(expected)))
+  }
+  for (const text of ["深蹲加五公斤八个", "卧推每边加五公斤八次", "卧推减一百公斤八次"]) {
+    assert.deepEqual(interpret(text, date, [previous], date).items, [], text)
+  }
+  for (const row of [
+    { ...previous, kg: null },
+    { ...previous, created: 1 },
+    { ...previous, warmup: true },
+  ])
+    assert.deepEqual(interpret("卧推加五公斤八次", date, [row], date).items, [])
+  assert.equal(interpret("卧推加到85公斤八次", date, [previous], date).items[0].kg, 85)
+})
+test("speech edits keep reserve on the final working set and accept explicit manual overrides", () => {
+  for (const sets of [1, 3]) {
+    const previous = { ...w(8, 80), sets, reserve: true }
+    const parsed = interpret("刚才那组改成七十五公斤七次", date, [previous], date)
+    assert.equal(parsed.items[0].reserve, true)
+    assert.equal(interpret("上一组改成七次，没有余力", date, [previous], date).items[0].reserve, false)
+    const rows = speechEntries(parsed)
+    assert.equal(rows[0].id, previous.id)
+    assert.equal(rows.at(-1)?.reserve, true)
+    if (sets > 1) assert.equal(rows[0].reserve, undefined)
+    assert.equal(
+      rows.reduce((n, row) => n + row.sets, 0),
+      sets,
+    )
+    parsed.items[0].reserve = undefined
+    assert.equal(speechEntries(parsed).at(-1)?.reserve, undefined)
+    parsed.items[0].reserve = true
+    assert.equal(speechEntries(parsed).at(-1)?.reserve, true)
+  }
+})
 test("a rest cue after a prescription is not reversed into 8 sets", () => {
   for (const [text, seconds] of [
     ["组间休息1分30秒", 90],

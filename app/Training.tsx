@@ -20,17 +20,10 @@ import {
 import { pretty, shortDate, timeOf, validDay } from "../lib/date"
 import { PersonalBests } from "./PersonalBests"
 import { assistedLift, exerciseKey, guideFor, guides, similar, exerciseNames } from "../lib/exercises"
-import {
-  benchmarksOf,
-  byKind,
-  makeWorkout,
-  type SetInput,
-  type Workout,
-  type Entry,
-  units,
-} from "../lib/model"
+import { benchmarksOf, byKind, makeWorkout, type SetInput, type Workout, units } from "../lib/model"
 import { formatSet, groupSets } from "../lib/voice"
-import { interpret, speechEntries } from "../lib/training-speech"
+import { interpret, speechEntries, type Spoken } from "../lib/training-speech"
+import { sameWorkout, type Patch } from "../lib/journal"
 import {
   records,
   volume,
@@ -373,14 +366,21 @@ function validation(set: SetInput) {
     return "请检查次数或时长"
   return ""
 }
+// A grouped log is corrected by updating its count and inserting only the corrected last set.
+function correctionPatches(saved: Workout[], original?: Workout): Patch[] {
+  return saved.map((entry) => ({ entry, expectedWorkout: original?.id === entry.id ? original : undefined }))
+}
+
 export function WorkoutPanel({
   entry,
+  correctLast,
   initial,
   draft,
   dayId,
   initialDate,
 }: {
   entry?: Workout
+  correctLast?: Workout
   initial?: SetInput
   draft?: string
   dayId?: string
@@ -388,6 +388,7 @@ export function WorkoutPanel({
 }) {
   const { save, close, entries, date, remove, setDate, today, day } = useApp()
   const chosen = entry || initial || blank
+  const editing = !!entry || !!correctLast
   const [name, setName] = useState(chosen.name || draft || "")
   const [kg, kgSet] = useState(chosen.kg?.toString() || "")
   const [sets, setsSet] = useState(String(chosen.sets))
@@ -444,8 +445,12 @@ export function WorkoutPanel({
       err("请选择今天或更早的日期")
       return
     }
-    const workout = entry ? { ...entry, ...set, date: when } : makeWorkout(set, when)
-    const patches: { entry: Entry }[] = [{ entry: workout }]
+    const patches: Patch[] = correctLast
+      ? correctionPatches(
+          speechEntries({ date: when, items: [set], review: "", edit: correctLast }),
+          correctLast,
+        )
+      : [{ entry: entry ? { ...entry, ...set, date: when } : makeWorkout(set, when) }]
     if (dayId)
       patches.push({
         entry: sessionFor(
@@ -454,7 +459,14 @@ export function WorkoutPanel({
           byKind(entries, "session").find((s) => s.date === when),
         ),
       })
-    if (await save(patches, set.name + " · " + formatSet(set), true)) {
+    if (
+      await save(
+        patches,
+        (correctLast ? "已改上一组 · " : "") + set.name + " · " + formatSet(set),
+        true,
+        correctLast ? false : undefined,
+      )
+    ) {
       setDate(when)
       close()
     }
@@ -462,7 +474,7 @@ export function WorkoutPanel({
   function choose(n: string) {
     setName(n)
     setSearching(false)
-    if (!entry && (!initial || !similar(n, initial.name))) {
+    if (!editing && (!initial || !similar(n, initial.name))) {
       const w = lastOf(n, workouts)
       kgSet(w?.kg?.toString() || (guideFor(n)?.body ? "0" : ""))
       repsSet(w?.reps?.toString() || "")
@@ -472,8 +484,8 @@ export function WorkoutPanel({
   const guide = guideFor(name)
   return (
     <Panel
-      title={entry ? "编辑训练" : "记录训练"}
-      footer={<Submit onClick={submit}>{entry ? "保存修改" : "保存训练"}</Submit>}
+      title={correctLast ? "修改上一组" : entry ? "编辑训练" : "记录训练"}
+      footer={<Submit onClick={submit}>{editing ? "保存修改" : "保存训练"}</Submit>}
     >
       <div className="stack">
         <label className="field">
@@ -498,7 +510,7 @@ export function WorkoutPanel({
             ))}
           </div>
         )}
-        {last && !entry && (
+        {last && !editing && (
           <button
             className="info-line"
             onClick={() => {
@@ -511,7 +523,7 @@ export function WorkoutPanel({
             上次 {formatSet(last)} <b>沿用</b>
           </button>
         )}
-        {goal && !entry && !warmup && (
+        {goal && !editing && !warmup && (
           <p className="set-advice">
             上次 {goal.last} · {goal.goal}
           </p>
@@ -525,8 +537,13 @@ export function WorkoutPanel({
           placeholder="可留空"
           adjust
         />
-        <div className="fields pair">
-          <Numeric label="组数" value={sets} set={setsSet} integer adjust min={1} max={100} />
+        {correctLast && correctLast.sets > 1 && (
+          <p className="subtle">只修改最后一组，其余 {correctLast.sets - 1} 组保持原样。</p>
+        )}
+        <div className={correctLast ? "fields" : "fields pair"}>
+          {!correctLast && (
+            <Numeric label="组数" value={sets} set={setsSet} integer adjust min={1} max={100} />
+          )}
           <Numeric
             label={"每组" + (unit === "次" ? "次数" : unit + "数")}
             value={reps}
@@ -552,7 +569,7 @@ export function WorkoutPanel({
         <p className="subtle">
           {warmup ? "热身不计入计划进度或加重建议。" : "自重填 0 kg，重量不明可留空。"}
         </p>
-        <DateField value={when} onChange={setWhen} />
+        {!correctLast && <DateField value={when} onChange={setWhen} />}
         {guide && (
           <div className="soft-note">
             <strong>{guide.group} · 动作要点</strong>
@@ -586,6 +603,8 @@ export function VoicePanel() {
     setError,
     day,
     showSwaps,
+    trainingUndo,
+    rest,
   } = useApp()
   const personal = benchmarksOf(entries).map((b) => b.name)
   const { state, start, stop } = speech
@@ -596,22 +615,55 @@ export function VoicePanel() {
   const last = rows[0]
   const [loop, continuous] = useState(false)
   const [receipt, confirm] = useState("")
+  const [correcting, setCorrecting] = useState<Workout | null>(null)
+  const [amount, setAmount] = useState("")
+  const undo =
+    last &&
+    trainingUndo?.workouts.at(-1)?.id === last.id &&
+    trainingUndo.workouts.every((w) =>
+      sameWorkout(
+        rows.find((r) => r.id === w.id),
+        w,
+      ),
+    )
+      ? trainingUndo
+      : null
+  const next = nextUp(day, rows)?.next
   const active = state.status === "listening" || state.status === "processing"
   const action = (value: string) => {
     const parsed = interpret(value, date, rows, today, Date.now(), personal)
-    const up = nextUp(day, rows)
-    if (parsed.context && last && up && !similar(last.name, up.next.name))
-      parsed.review = "计划下一项是" + up.next.name + "，请确认继续" + last.name
+    if (parsed.context && last && next && !similar(last.name, next.name))
+      parsed.review = [parsed.review, "计划下一项是" + next.name + "，请确认继续" + last.name]
+        .filter(Boolean)
+        .join("。")
+    if (parsed.restOnly && (!last || last.warmup || date !== today))
+      parsed.review = "今天还没有可以开始计时的正式组"
     return parsed
   }
   const occupied = (value: string) => {
-    if (!day || !/(?:被占|占着|有人|没空|用不了|占用)/.test(value)) return
+    if (!day || !/(?:被占|占着|有人(?!帮|扶|保护)|没空|用不了|占用)/.test(value)) return
     const name = value.match(exerciseNames(personal))?.[0]
     return name ? day.exercises.find((e) => similar(e.name, name)) : nextUp(day, rows)?.next
   }
   const result = action(input)
-  const swap = occupied(input)
-  const valid = !!swap || (result.items.length > 0 && !result.items.some((w) => validation(w)))
+  const swap = !result.undo && occupied(input)
+  const switchTo = result.context && last && next && !similar(last.name, next.name) ? next : null
+  const target = result.undo?.target
+  const canUndo =
+    !!undo &&
+    (!target ||
+      (undo.workouts.length === 1 &&
+        similar(target.name, last.name) &&
+        target.kg === last.kg &&
+        target.reps === last.reps &&
+        target.unit === last.unit &&
+        target.sets === last.sets &&
+        !!target.warmup === !!last.warmup))
+  const valid = result.undo
+    ? canUndo
+    : result.restOnly
+      ? !!result.rest && !result.review
+      : !!swap || (result.items.length > 0 && !result.items.some((w) => validation(w)))
   const retryListen = () => {
     setError("")
     setRetry(false)
@@ -621,13 +673,35 @@ export function VoicePanel() {
   useEffect(() => {
     if (loop) return () => window.speechSynthesis?.cancel()
   }, [loop])
-  const saveText = async (value: string) => {
-    const taken = occupied(value)
+  const revert = async () => {
+    if (!canUndo || !undo || busy) return
+    speech.reset()
+    window.speechSynthesis?.cancel()
+    setError("")
+    if (await undo.revert()) {
+      change("")
+      confirm("已撤销")
+      if (!loop) close()
+    } else setError("撤销失败，请在训练记录中核对")
+  }
+  const saveText = async (value: string, correction?: Spoken) => {
+    const parsed = correction ?? action(value)
+    if (parsed.undo) return
+    if (parsed.restOnly) {
+      if (parsed.review || !parsed.rest || !last || last.warmup || date !== today) return
+      rest.start(last, parsed.rest)
+      if (loop) {
+        confirm(last.name + " · " + formatSet(last))
+        speech.reset()
+        change("")
+      } else close()
+      return
+    }
+    const taken = !correction && occupied(value)
     if (taken) {
       showSwaps(taken.id)
       return
     }
-    const parsed = action(value)
     if (!parsed.items.length || parsed.items.some((w) => validation(w))) {
       setError("请核对动作、重量和组次")
       return
@@ -646,7 +720,7 @@ export function VoicePanel() {
     }
     const row = saved.at(-1)!
     const message = parsed.edit
-      ? "已改上一组 · " + formatSet(row)
+      ? "已改上一组 · " + row.name + " · " + formatSet(row)
       : saved.length === 1
         ? row.name + " · " + formatSet(row)
         : shortDate(parsed.date) + " 已记录 " + saved.length + " 条训练"
@@ -660,33 +734,29 @@ export function VoicePanel() {
     const seconds = timed
       ? parsed.rest || restSeconds(forSet(day, row)?.note) || restSeconds(day?.note) || 90
       : false
-    if (
-      await save(
-        saved.map((entry) => ({ entry })),
-        message,
-        true,
-        seconds,
-      )
-    ) {
+    if (await save(correctionPatches(saved, parsed.edit), message, true, seconds)) {
       setDate(parsed.date)
       if (loop && parsed.date === today) {
         const count =
           rows.filter((w) => !w.warmup && similar(w.name, row.name)).reduce((n, w) => n + w.sets, 0) +
-          row.sets
-        const next = nextUp(day, [...saved, ...rows])
-        const cue = next && !similar(next.next.name, row.name) ? "，接下来" + next.next.name : ""
-        const heard = seconds
-          ? row.name +
-            "第" +
-            count +
-            "组，" +
-            (row.reps ? row.reps + row.unit + "，" : "") +
-            "休息" +
-            seconds +
-            "秒" +
-            cue
+          (parsed.edit ? 0 : row.sets)
+        const upcoming = nextUp(day, parsed.edit ? rows : [...saved, ...rows])
+        const cue = upcoming && !similar(upcoming.next.name, row.name) ? "，接下来" + upcoming.next.name : ""
+        const kg = row.kg === 0 ? "自重" : row.kg === null ? "" : pretty(row.kg, 2) + " kg"
+        const reps = row.reps ? row.reps + row.unit : ""
+        const unit = row.warmup ? "热身" : "第" + count + "组"
+        const reserve = row.reserve ? "还有余力" : ""
+        const detail = [row.name, kg, reps, unit, reserve].filter(Boolean).join("，")
+        const summary = [row.name, [kg, reps].filter(Boolean).join(" × ")].filter(Boolean).join(" ")
+        const single = parsed.edit || (saved.length === 1 && row.sets === 1)
+        const heard = single
+          ? (parsed.edit ? "已修改，" : "") + detail + (seconds ? "，休息" + seconds + "秒" + cue : "")
           : message
-        confirm(heard)
+        confirm(
+          single ? [parsed.edit && "已修改", summary, unit, reserve].filter(Boolean).join(" · ") : message,
+        )
+        setCorrecting(null)
+        change("")
         speech.reset()
         readBack(heard)
       } else close()
@@ -698,21 +768,54 @@ export function VoicePanel() {
     handled.current = state.token
     const parsed = action(state.text)
     if (
-      occupied(state.text) ||
-      (!parsed.review && parsed.items.length && !parsed.items.some((w) => validation(w)))
+      !parsed.undo &&
+      (occupied(state.text) ||
+        (!parsed.review &&
+          (parsed.restOnly || (parsed.items.length && !parsed.items.some((w) => validation(w))))))
     )
       void saveText(state.text)
   }, [state])
   const fallback = state.status === "fallback"
+  const editLast = () => {
+    if (!correcting || !sameWorkout(last, correcting)) {
+      setError("上一组已变更，请重新核对")
+      return
+    }
+    const set = {
+      ...setFrom(correcting),
+      reps: Number(amount),
+      planItem: correcting.planItem,
+      warmup: correcting.warmup,
+    }
+    void saveText("", { date: correcting.date, items: [set], edit: correcting, review: "" })
+  }
+  const undoLabel = undo && (undo.workouts.length > 1 || last.sets > 1) ? "撤销本次记录" : "撤销"
+  const showReceipt = loop && receipt && !input && state.status === "idle"
+  const actionLabel = () => {
+    if (result.undo) return "确认撤销"
+    if (result.restOnly) return "开始休息"
+    if (retry) return "重试保存"
+    if (swap) return "查看替代动作"
+    if (result.edit) return "修改上一组"
+    if (result.context && last?.warmup && !result.items[0]?.warmup) return "确认记为正式组"
+    if (switchTo) return "继续" + last.name
+    return "确认记录"
+  }
   return (
     <Panel
       title="语音记录"
       footer={
-        !active &&
-        !(loop && receipt && !input) && (
-          <Submit disabled={!valid} onClick={() => saveText(input)}>
-            {retry ? "重试保存" : swap ? "查看替代动作" : result.edit ? "修改上一组" : "确认记录"}
+        correcting ? (
+          <Submit disabled={!Number(amount) || Number(amount) === correcting.reps} onClick={editLast}>
+            保存修改
           </Submit>
+        ) : (
+          !active &&
+          !showReceipt && (
+            <Submit disabled={!valid} onClick={result.undo ? revert : () => saveText(input)}>
+              {actionLabel()}
+            </Submit>
+          )
         )
       }
     >
@@ -720,92 +823,183 @@ export function VoicePanel() {
         {loop && (
           <RestStrip
             onTime={() => {
-              if (receipt && !active && !input && !busy && state.status === "idle") retryListen()
+              if (receipt && !correcting && !active && !input && !busy && state.status === "idle")
+                retryListen()
             }}
           />
         )}
-        <button
-          className={"mic-disc" + (active ? " listening" : "")}
-          aria-label={active ? "结束识别" : "重新说一次"}
-          onClick={active ? stop : retryListen}
-          disabled={busy}
-        >
-          {active ? <Square size={24} fill="currentColor" /> : <Mic size={32} />}
-        </button>
-        <div className="speech-label">
-          <strong>
-            {state.status === "processing"
-              ? "正在识别…"
-              : active
-                ? "正在听，直接说出这一组"
-                : fallback
-                  ? "使用键盘听写，或点击重试"
-                  : loop && receipt && !input
-                    ? "已记好，点麦克风可随时继续"
-                    : "核对这次记录"}
-          </strong>
-          <p>
-            {state.reason ||
-              (loop && receipt
-                ? receipt
-                : last
-                  ? "可以说「这组七次」或「上一组改成七次」"
-                  : "例如「深蹲 100 公斤，5 组，每组 5 次」")}
-          </p>
-        </div>
-        <textarea
-          rows={result.items.length > 1 ? 3 : 2}
-          value={input}
-          readOnly={active}
-          placeholder={active ? "说完后会自动记录…" : "输入，或点系统键盘上的麦克风听写"}
-          aria-label="训练口述"
-          onChange={(e) => {
-            change(e.target.value)
-            setError("")
-          }}
-          maxLength={500}
-        />
-        {date === today && (
-          <label className="checkbox loop-switch">
-            <input type="checkbox" checked={loop} onChange={(e) => continuous(e.target.checked)} />
-            连续跟练 · 播报后，休息结束自动听下一组
-          </label>
-        )}
-        {input && !active && (
+        {correcting ? (
           <div className="speech-result">
             <strong>
-              {swap ? "器械被占 · " : result.edit ? "修改上一组 · " : ""}
-              {shortDate(result.date)}
-              {result.date === today ? " · 今天" : ""}
+              {correcting.name} · {correcting.sets > 1 ? "仅修改最后一组" : "修改上一组"}
             </strong>
-            {!swap &&
-              result.items.map((w, i) => (
-                <div className="line" key={i}>
-                  <b>{w.name}</b>
-                  <span>{formatSet(w)}</span>
-                </div>
-              ))}
-            {!swap && result.review && <p className="subtle">{result.review}。可直接修改上方文字。</p>}
-          </div>
-        )}
-        {!active && (
-          <div className="split">
-            <button className="text-btn" onClick={retryListen}>
-              <RotateCcw size={16} />
-              重新说
+            <Numeric
+              label={correcting.unit === "次" ? "实际次数" : "实际时长"}
+              suffix={correcting.unit}
+              value={amount}
+              set={setAmount}
+              min={1}
+              max={86400}
+              integer
+              adjust
+            />
+            <button
+              className="text-btn"
+              disabled={busy}
+              onClick={() => {
+                setCorrecting(null)
+                setError("")
+              }}
+            >
+              取消修改
             </button>
-            {result.items.length <= 1 && (
-              <button
-                className="text-btn"
-                onClick={() => open({ kind: "workout", initial: result.items[0], initialDate: result.date })}
-              >
-                <PencilLine size={16} />
-                手动填写
-              </button>
-            )}
           </div>
+        ) : (
+          <>
+            <button
+              className={"mic-disc" + (active ? " listening" : "")}
+              aria-label={active ? "结束识别" : "重新说一次"}
+              onClick={active ? stop : retryListen}
+              disabled={busy}
+            >
+              {active ? <Square size={24} fill="currentColor" /> : <Mic size={32} />}
+            </button>
+            <div className="speech-label">
+              <strong>
+                {state.status === "processing"
+                  ? "正在识别…"
+                  : active
+                    ? "正在听，直接说出这一组"
+                    : fallback
+                      ? "使用键盘听写，或点击重试"
+                      : showReceipt
+                        ? receipt
+                        : "核对这次记录"}
+              </strong>
+              <p>
+                {state.reason ||
+                  (showReceipt
+                    ? "点麦克风可随时继续"
+                    : last
+                      ? "可以说「这组七次」或「上一组改成七次」"
+                      : "例如「深蹲 100 公斤，5 组，每组 5 次」")}
+              </p>
+            </div>
+            {showReceipt && undo && (
+              <div className="receipt-actions">
+                <button
+                  className="text-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    speech.reset()
+                    window.speechSynthesis?.cancel()
+                    setError("")
+                    setAmount(last.reps?.toString() ?? "")
+                    setCorrecting(last)
+                  }}
+                >
+                  <SquarePen size={16} />
+                  {last.unit === "次" ? "改次数" : "改时长"}
+                </button>
+                <button className="text-btn" disabled={busy} onClick={revert}>
+                  <RotateCcw size={16} />
+                  {undoLabel}
+                </button>
+              </div>
+            )}
+            <textarea
+              rows={result.items.length > 1 ? 3 : 2}
+              value={input}
+              readOnly={active}
+              placeholder={active ? "说完后会自动记录…" : "输入，或点系统键盘上的麦克风听写"}
+              aria-label="训练口述"
+              onChange={(e) => {
+                change(e.target.value)
+                setError("")
+              }}
+              maxLength={500}
+            />
+            {date === today && (
+              <label className="checkbox loop-switch">
+                <input type="checkbox" checked={loop} onChange={(e) => continuous(e.target.checked)} />
+                连续跟练 · 播报后，休息结束自动听下一组
+              </label>
+            )}
+            {input && !active && (
+              <div className="speech-result">
+                <strong>
+                  {swap ? "器械被占 · " : result.edit ? "修改上一组 · " : ""}
+                  {shortDate(result.date)}
+                  {result.date === today ? " · 今天" : ""}
+                </strong>
+                {!swap &&
+                  result.items.map((w, i) => (
+                    <div className="line" key={i}>
+                      <b>
+                        {w.name}
+                        {w.warmup ? " · 热身" : w.reserve ? " · 还有余力" : ""}
+                      </b>
+                      <span>{formatSet(w)}</span>
+                    </div>
+                  ))}
+                {result.undo ? (
+                  <p>{canUndo ? "待撤销 · " + undo?.message : "没有匹配的可撤销记录，未更改训练。"}</p>
+                ) : !swap && result.review ? (
+                  <p className="subtle">{result.review}。可直接修改上方文字。</p>
+                ) : (
+                  result.restOnly && <p>休息 {result.rest} 秒，不新增训练组。</p>
+                )}
+                {switchTo && result.items.length === 1 && (
+                  <button
+                    className="btn light"
+                    onClick={() =>
+                      open({
+                        kind: "workout",
+                        initial: {
+                          ...result.items[0],
+                          name: switchTo.name,
+                          planItem: switchTo.id,
+                          kg: null,
+                          reserve: undefined,
+                          warmup: undefined,
+                        },
+                        initialDate: result.date,
+                        dayId: day?.id,
+                      })
+                    }
+                  >
+                    改记{switchTo.name}
+                  </button>
+                )}
+              </div>
+            )}
+            {!active && (
+              <div className="split">
+                <button className="text-btn" onClick={retryListen}>
+                  <RotateCcw size={16} />
+                  重新说
+                </button>
+                {!result.undo && !result.restOnly && result.items.length <= 1 && (
+                  <button
+                    className="text-btn"
+                    onClick={() =>
+                      open({
+                        kind: "workout",
+                        correctLast: result.edit,
+                        initial: result.items[0],
+                        initialDate: result.date,
+                      })
+                    }
+                  >
+                    <PencilLine size={16} />
+                    手动填写
+                  </button>
+                )}
+              </div>
+            )}
+            {active && <p className="subtle center">说完即可，也可以点方块结束。记录后可撤销。</p>}
+          </>
         )}
-        {active && <p className="subtle center">说完即可，也可以点方块结束。记录后可撤销。</p>}
       </div>
     </Panel>
   )
