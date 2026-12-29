@@ -598,7 +598,6 @@
 }
 .health-chart.surface {
   background: radial-gradient(ellipse at 95% 0%, #faeed360 0%, transparent 56%), var(--paper);
-  scroll-margin-top: calc(10px + env(safe-area-inset-top, 0px));
 }
 .health-chart .segmented button[aria-pressed="true"] {
   background: var(--pine);
@@ -1314,8 +1313,21 @@
   }
   .health-chart {
     order: -1;
+    display: flex;
+    flex-direction: column;
+    min-height: 28.25rem;
+  }
+  /* Keep the list below the chart stationary, including when a metric has no samples.
+     The plot scales at 192/550 of its width, inside a capped mobile column. */
+  .health-chart[data-has-records="true"] {
+    min-height: clamp(33rem, 24.75rem + 35vw, 37.75rem);
+  }
+  .health-chart .graph-placeholder {
+    flex: 1;
   }
   .health-chart .soft-note {
+    margin-top: auto;
+    min-height: 7rem;
     font-size: 0.86rem;
     line-height: 1.55;
     padding: 12px 14px;

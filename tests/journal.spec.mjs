@@ -1280,7 +1280,29 @@ test("alpine dashboard keeps plan progress, real records and daily targets in re
   await expect(metrics.locator(".metric-spark")).toHaveCount(1)
   await expect(page.locator(".reading-line b")).toHaveText("46.8")
   await frame(page, info, "alpine-health")
-  await metrics.getByRole("button", { name: /静息心率/ }).click()
+  // Keep every target in view before clicking, so Playwright itself doesn't scroll the page.
+  await metrics.evaluate((el) => el.scrollIntoView({ block: "center" }))
+  const position = () => metrics.evaluate((el) => [window.scrollY, el.getBoundingClientRect().top])
+  const before = await position()
+  if (info.project.name !== "desktop") {
+    await expect(page.locator(".reading-line")).not.toBeInViewport()
+    await frame(page, info, "health-list-before")
+  }
+  const selectMetric = async (name) => {
+    const target = metrics.getByRole("button", { name })
+    await expect(target).toBeInViewport({ ratio: 1 })
+    await target.click()
+    await expect(target).toHaveAttribute("aria-pressed", "true")
+    expect(await position()).toEqual(before)
+  }
+  await selectMetric(/静息心率/)
   await expect(page.locator(".reading-line b")).toHaveText("56")
-  await expect(page.locator(".reading-line")).toBeInViewport()
+  if (info.project.name !== "desktop") await frame(page, info, "health-list-after")
+  await selectMetric(/心率变异性/)
+  await expect(page.locator(".health-chart")).toContainText("还没有心率变异性数据")
+  await selectMetric(/体重/)
+  await selectMetric(/体脂率/)
+  await selectMetric(/VO₂ max/)
+  await expect(page.locator(".reading-line b")).toHaveText("46.8")
+  await selectMetric(/VO₂ max/)
 })

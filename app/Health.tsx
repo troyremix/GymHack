@@ -152,7 +152,6 @@ export function HealthPage() {
   const rows = useMemo(() => byKind(entries, "health"), [entries])
   const weight = useMemo(() => newestWeight(rows, today), [rows, today])
   const needsReview = weight && followWeight(prefs, [weight], today).action === "review"
-  const chart = useRef<HTMLElement>(null)
   const [selected, setKey] = useState<Metric | null>(null)
   const key = selected ?? metricKeys.find((k) => rows.some((r) => r.metric === k)) ?? "vo2"
   const [period, setPeriod] = useState<"近30天" | "近90天" | "全部">("全部")
@@ -204,11 +203,9 @@ export function HealthPage() {
                 key={m}
                 aria-pressed={key === m}
                 onClick={() => {
+                  if (m === key) return
                   setKey(m)
                   setCount(5)
-                  if (chart.current && chart.current.getBoundingClientRect().top < 0) {
-                    chart.current.scrollIntoView({ block: "start" })
-                  }
                 }}
               >
                 <span className="metric-icon" style={{ color: metrics[m].color }}>
@@ -230,7 +227,7 @@ export function HealthPage() {
           })}
         </div>
         <div className="stack">
-          <section className="surface health-chart" ref={chart}>
+          <section className="surface health-chart" data-has-records={rows.length > 0}>
             <SectionTitle
               action={
                 <button className="text-btn" onClick={() => open({ kind: "healthManual", metric: key })}>
