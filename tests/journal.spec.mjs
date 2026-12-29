@@ -442,7 +442,6 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
   const blankLink = panel.getByRole("link", { name: "下载已签名的快捷指令" })
   await expect(blankLink).toHaveAttribute("download", fileName)
   await expect(blankLink).toHaveAttribute("href", href)
-  const validatedURL = await blankLink.getAttribute("href")
   await expect(panel.getByText("新建快捷指令", { exact: true })).not.toBeVisible()
   await frame(page, info, "shortcut-start")
   await panel.locator(".shortcut-goals").click()
@@ -456,6 +455,10 @@ test("iPhone setup pairs once, refreshes computed goals and disconnects without 
   await expect(panel).toHaveCount(0)
   await expect(page.getByText("已同步", { exact: true })).toBeAttached()
   await button(page, "每日同步").click()
+  // Closing the sheet to edit nutrition settings revokes the previous object URL.
+  // Only compare URLs during a single open sheet, before and after pairing.
+  await expect(blankLink).toHaveAttribute("href", href)
+  const validatedURL = await blankLink.getAttribute("href")
   const generated = page.waitForResponse(
     (r) => r.url().endsWith("/api/shortcut") && r.request().method() === "POST",
   )
