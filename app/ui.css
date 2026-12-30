@@ -1475,6 +1475,23 @@
   .check-row {
     gap: 10px;
   }
+  /* Leave room for two-digit months and dates next to the check-in count. */
+  .head-inner:has(.date-title):has(.due-button) .brand {
+    font-size: clamp(1.05rem, 9.5vw - 1rem, 1.55rem);
+    gap: 4px;
+  }
+  .head-inner:has(.date-title):has(.due-button) .brand img {
+    width: 7vw;
+  }
+  .head-inner:has(.due-button) > .date-title {
+    flex: none;
+    padding-inline: 1px;
+  }
+}
+@media (max-width: 354px) {
+  .head-inner:has(.due-button) > .date-title svg {
+    display: none;
+  }
 }
 @media (max-width: 374px) {
   .workout-row {

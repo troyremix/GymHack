@@ -43,7 +43,7 @@ import { Panel, AppContext, useApp, type Tab, type Toast, type Sheet, type Ctx }
 import { Today, WorkoutPanel, QuickWorkoutPanel } from "./Training"
 import { BestEditor } from "./PersonalBests"
 import { PlanPage, PlanImport } from "./Plan"
-import { FoodPage, FoodPanel, DueBell } from "./Nutrition"
+import { FoodPage, FoodPanel, DueButton, ReminderPanel } from "./Nutrition"
 import { PreferencesPanel } from "./Goals"
 import { Photos, PhotoPanel, ViewerPanel, ComparePanel } from "./Photos"
 import { HealthPage, HealthImport, HealthManual } from "./Health"
@@ -113,7 +113,7 @@ function Nav() {
             <status.icon className={sync === "syncing" || sync === "opening" ? "spin" : ""} size={18} />
             <span id="sync-label">{local && sync === "synced" ? "本地预览" : status.label}</span>
           </button>
-          {(tab === "today" || tab === "food") && <DueBell />}
+          {(tab === "today" || tab === "food") && <DueButton />}
           <button
             className="icon-btn settings-btn"
             onClick={() => open({ kind: "prefs" })}
@@ -309,6 +309,8 @@ function SheetView({ sheet }: { sheet: Sheet }) {
       return <PlanImport />
     case "food":
       return <FoodPanel {...sheet} />
+    case "reminders":
+      return <ReminderPanel />
     case "prefs":
       return <PreferencesPanel {...sheet} />
     case "photo":

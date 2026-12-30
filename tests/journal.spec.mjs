@@ -295,11 +295,15 @@ test("adjust reminders and combine picked foods with spoken quantities", async (
   await page.getByLabel("鱼油用量").fill("1 粒")
   await button(page, "保存设置").click()
   await expect(dialog(page)).toHaveCount(0)
-  await page.getByRole("button", { name: /鱼油.*待打卡，查看每日打卡/ }).click()
-  await expect(page.getByRole("region", { name: "每日打卡" })).toBeInViewport()
-  await button(page, "打卡鱼油").click()
+  await page.getByRole("button", { name: /待打卡.*鱼油/ }).click()
+  await expect(dialog(page)).toHaveAccessibleName("今日待打卡")
+  await expect(button(dialog(page), "打卡鱼油")).toContainText("00:00 提醒 · 1 粒")
+  await button(dialog(page), "打卡鱼油").click()
+  await expect(button(dialog(page), "取消打卡鱼油")).toBeVisible()
+  await button(dialog(page), "关闭").click()
   await expect(button(page, "取消打卡鱼油")).toContainText("1 粒")
   await button(page, "收起提示").click()
+  await button(page, "取消打卡鱼油").scrollIntoViewIfNeeded()
   await frame(page, info, "checks")
   await button(page, "记录蛋白质").click()
   await button(page, "25 g").click()
@@ -814,6 +818,236 @@ test("same angle photo alignment, optional camera, dated progress and playback",
   await expect(panel.getByText(/无法打开实时预览/)).toBeVisible()
   await expect(button(panel, "拍一张")).toBeEnabled()
 })
+test("due check-ins explain the number, preserve scroll and reuse the daily log", async ({ page }, info) => {
+  await page.clock.setFixedTime(new Date("2026-12-30T13:00:00+08:00"))
+  await page.reload()
+  const panel = dialog(page)
+  const due = page.locator(".due-button")
+  await expect(due).toHaveAccessibleName(/待打卡 3 项，肌酸、鱼油、维生素/)
+  await frame(page, info, "due-home")
+  const fit = await due.evaluate((el) => {
+    const head = el.closest(".head-inner")
+    const brand = head.querySelector(".brand").getBoundingClientRect()
+    const date = head.querySelector(".date-title strong").getBoundingClientRect()
+    const tools = head.querySelector(".head-tools").getBoundingClientRect()
+    return (
+      el.clientHeight >= 44 &&
+      tools.right <= innerWidth &&
+      (!date.width || (brand.right + 6 <= date.left && date.right <= tools.left + 1))
+    )
+  })
+  expect(fit).toBe(true)
+  await button(page, "上一周").click()
+  await expect(due).toHaveCount(0)
+  await button(page, "回到今天").click()
+  await due.click()
+  await expect(panel.locator(".check-row")).toHaveCount(3)
+  await expect(panel).not.toContainText("蛋白质")
+  await expect(button(panel, "打卡鱼油")).toContainText("12:30 提醒")
+  await frame(page, info, "due-sheet")
+  await button(panel, "打卡鱼油").click()
+  await expect(button(panel, "取消打卡鱼油")).toContainText("已打卡 · 撤销")
+  await expect(due.locator("b")).toHaveText("2")
+  await button(panel, "取消打卡鱼油").click()
+  await expect(due.locator("b")).toHaveText("3")
+  for (const name of ["鱼油", "肌酸", "维生素"]) {
+    await button(panel, "打卡" + name).click()
+    await expect(button(panel, "取消打卡" + name)).toBeVisible()
+  }
+  await expect(panel).toContainText("当前提醒已全部完成")
+  await button(panel, "关闭").click()
+  await expect(due).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await expect(button(page, "取消打卡鱼油")).toBeAttached()
+  await openTab(page, "饮食")
+  await expect(due).toHaveCount(0)
+  await page.clock.setFixedTime(new Date("2026-12-30T20:00:00+08:00"))
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await expect(due).toHaveAccessibleName("待打卡 1 项，蛋白质")
+  await due.click()
+  await button(panel, "设置提醒时间").click()
+  await expect(panel.getByLabel("蛋白质提醒时间")).toHaveValue("20:00")
+  await button(panel, "关闭").click()
+  await due.click()
+  await expect(button(panel, "记录蛋白质")).toContainText("0 / 120 g")
+  await button(panel, "记录蛋白质").click()
+  await expect(panel).toHaveAccessibleName("记录蛋白质")
+  await panel.getByLabel("本次蛋白质", { exact: true }).fill("120")
+  await button(panel, "保存记录").click()
+  await expect(panel).toHaveCount(0)
+  await expect(button(page, "记录蛋白质")).toContainText("已达标")
+  await expect(due).toHaveCount(0)
+})
+
+async function testPhoto() {
+  const buffer = await sharp({ create: { width: 900, height: 1800, channels: 3, background: "#375c50" } })
+    .composite([
+      {
+        input: Buffer.from(
+          '<svg height="1800" width="900"><circle cx="604" cy="424" r="135" fill="#ffca77"/><path d="M0 1100L400 540L900 1040V1800H0" fill="#b1c5ab"/><path d="M0 1100L270 900L900 1270V1800H0" fill="#18392e"/></svg>',
+        ),
+      },
+    ])
+    .withExif({ IFD0: { Artist: "PRIVATE_TEST" } })
+    .jpeg()
+    .toBuffer()
+  return { name: "private-original.jpg", mimeType: "image/jpeg", buffer }
+}
+async function fakePhotoMenu(page) {
+  await page.evaluate(() => {
+    window.offers = []
+    window.mode = "ok"
+    let click = false
+    window.addEventListener(
+      "click",
+      (e) => {
+        click = e.isTrusted
+      },
+      true,
+    )
+    window.addEventListener("click", () => {
+      click = false
+    })
+    Object.defineProperties(navigator, {
+      canShare: {
+        configurable: true,
+        value: ({ files }) => window.mode !== "unsupported" && files?.length > 0,
+      },
+      share: {
+        configurable: true,
+        value: async (data) => {
+          const call = {
+            click,
+            keys: Object.keys(data),
+            files: data.files.map((f) => [f instanceof File, f.name, f.type]),
+          }
+          window.offers.push(call)
+          if (window.mode === "cancel") throw new DOMException("Dismissed", "AbortError")
+          if (window.mode === "error") throw new DOMException("Blocked", "NotAllowedError")
+          window.jpeg = Array.from(new Uint8Array(await data.files[0].arrayBuffer()))
+        },
+      },
+    })
+  })
+}
+test("camera copy sends only new stripped JPEGs on tap and old photos can be saved again", async ({
+  page,
+}, info) => {
+  await openTab(page, "相册")
+  await fakePhotoMenu(page)
+  const file = await testPhoto()
+  const panel = dialog(page)
+  const opt = panel.getByRole("checkbox", { name: /同时存到手机相册/ })
+  const offers = () => page.evaluate(() => window.offers)
+  await button(page, "记照片").click()
+  await panel.getByLabel("选取相册图片").setInputFiles(file)
+  await expect(panel.locator(".photo-previews img")).toHaveCount(1)
+  await expect(opt).toHaveCount(0)
+  for (let n = 2; n <= 4; n++) {
+    await panel.getByLabel("用相机拍照").setInputFiles(file)
+    await expect(panel.locator(".photo-previews img")).toHaveCount(n)
+  }
+  await button(panel, "移除照片 3").click()
+  await expect(opt).toBeChecked()
+  await expect(panel).toContainText("仅新拍的 2 张")
+  await panel.getByLabel("腰围（选填）").fill("6")
+  await button(panel, "保存照片 (3)").click()
+  await expect(panel).toContainText("请核对腰围")
+  expect(await offers()).toEqual([])
+  await panel.getByLabel("腰围（选填）").fill("75")
+  await panel.getByPlaceholder("如：背部训练后").fill("PRIVATE_TEST")
+  await button(panel, "保存照片 (3)").click()
+  await expect(panel).toHaveCount(0)
+  await expect(page.locator(".photo-tile")).toHaveCount(3)
+  expect(await offers()).toEqual([
+    {
+      click: true,
+      keys: ["files"],
+      files: [
+        [true, "GymHack-1.jpg", "image/jpeg"],
+        [true, "GymHack-2.jpg", "image/jpeg"],
+      ],
+    },
+  ])
+  const jpeg = Buffer.from(await page.evaluate(() => window.jpeg))
+  const meta = await sharp(jpeg).metadata()
+  expect([meta.format, meta.height, meta.exif, jpeg.includes("PRIVATE_TEST")]).toEqual([
+    "jpeg",
+    1600,
+    undefined,
+    false,
+  ])
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+  await page.reload()
+  await fakePhotoMenu(page)
+  await page.locator(".photo-tile").first().click()
+  const save = button(panel, "存到手机相册")
+  await expect(save).toBeEnabled()
+  await expect(button(panel, "选择照片对比")).toBeVisible()
+  await page.evaluate(() => (window.mode = "cancel"))
+  await save.click()
+  await expect(panel).toContainText("已取消")
+  await page.evaluate(() => (window.mode = "ok"))
+  await save.click()
+  await expect(panel).toContainText("存储图像")
+  expect(await offers()).toHaveLength(2)
+  expect((await offers())[1]).toEqual({
+    click: true,
+    keys: ["files"],
+    files: [[true, "GymHack-1.jpg", "image/jpeg"]],
+  })
+  expect(Buffer.from(await page.evaluate(() => window.jpeg)).equals(jpeg)).toBe(true)
+  await button(panel, "关闭").click()
+  await expect(page.locator(".photo-tile")).toHaveCount(3)
+})
+
+test("phone save cancellation, opt-out and fallback never duplicate or lose the journal photo", async ({
+  page,
+}, info) => {
+  await fakePhotoMenu(page)
+  const panel = dialog(page)
+  const file = await testPhoto()
+  await page.getByRole("button", { name: /^体态打卡/ }).click()
+  await panel.getByLabel("用相机拍照").setInputFiles(file)
+  await expect(panel).toContainText("存储图像")
+  await frame(page, info, "photo-save")
+  await page.evaluate(() => (window.mode = "cancel"))
+  await button(panel, "保存照片").click()
+  await expect(page.locator(".toast")).toContainText("已存入 GymHack，已取消手机存图")
+  await expect(page.locator(".photo-tile")).toHaveCount(1)
+  await page.locator(".photo-tile").click()
+  await expect(button(panel, "存到手机相册")).toBeEnabled()
+  await frame(page, info, "photo-view")
+  await page.evaluate(() => (window.mode = "error"))
+  await button(panel, "存到手机相册").click()
+  const download = panel.getByRole("link", { name: "下载图片" })
+  await expect(download).toHaveAttribute("download", "GymHack-1.jpg")
+  await expect(download).toHaveAttribute("href", /^blob:/)
+  await expect(panel).toContainText("长按照片")
+  await button(panel, "关闭").click()
+  await button(page, "记照片").click()
+  await panel.getByLabel("用相机拍照").setInputFiles(file)
+  await panel.getByRole("checkbox", { name: /同时存到手机相册/ }).uncheck()
+  await button(panel, "保存照片").click()
+  await expect(panel).toHaveCount(0)
+  await expect(page.locator(".photo-tile")).toHaveCount(2)
+  expect(await page.evaluate(() => window.offers.length)).toBe(2)
+  for (const [index, mode] of ["unsupported", "error"].entries()) {
+    await page.evaluate((mode) => (window.mode = mode), mode)
+    await button(page, "记照片").click()
+    await panel.getByLabel("用相机拍照").setInputFiles(file)
+    await expect(panel.getByRole("checkbox", { name: /同时存到手机相册/ })).toBeChecked()
+    await button(panel, "保存照片").click()
+    await expect(panel).toHaveAccessibleName("已存入 GymHack")
+    await expect(panel.getByAltText("新拍照片 1")).toBeVisible()
+    await expect(download).toHaveAttribute("href", /^blob:/)
+    await expect(panel).toContainText("长按照片")
+    await button(panel, "完成").click()
+    await expect(page.locator(".photo-tile")).toHaveCount(3 + index)
+  }
+  expect(await page.evaluate(() => window.offers.length)).toBe(3)
+})
+
 test("weekly recap stays inline and missing nutrition is not zero consumption", async ({ page }, info) => {
   await recordQuick(page, "卧推八十公斤三组八次")
   await expect(page.getByText("已练 3 组")).toBeVisible()

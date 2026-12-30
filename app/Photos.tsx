@@ -1,7 +1,8 @@
 "use client"
-import { useState, useRef, useEffect, type CSSProperties } from "react"
+import { useState, useRef, useEffect, useMemo, type CSSProperties } from "react"
 import {
   Camera,
+  Download,
   LockKeyhole,
   Columns2,
   ChevronDown,
@@ -38,13 +39,15 @@ function PhotoImage({
   photo,
   eager = false,
   position,
+  onReady,
 }: {
   photo: Photo
   eager?: boolean
   position?: Alignment
+  onReady?: (image: PhotoSource) => void
 }) {
   const { getPhoto } = useApp()
-  const [src, update] = useState("")
+  const [source, update] = useState<PhotoSource>()
   const [state, status] = useState<"loading" | "error" | "loaded">("loading")
   const [attempt, retry] = useState(0)
   const ref = useRef<HTMLSpanElement>(null)
@@ -54,7 +57,7 @@ function PhotoImage({
       url = "",
       started = false
     status("loading")
-    update("")
+    update(undefined)
     async function load() {
       if (started) return
       started = true
@@ -62,7 +65,7 @@ function PhotoImage({
         const file = await getPhoto(photo.id)
         if (!active) return
         url = URL.createObjectURL(file)
-        update(url)
+        update({ url, blob: file })
       } catch {
         if (active) status("error")
       }
@@ -78,7 +81,7 @@ function PhotoImage({
             URL.revokeObjectURL(url)
             url = ""
             started = false
-            update("")
+            update(undefined)
             status("loading")
           }
         },
@@ -94,9 +97,9 @@ function PhotoImage({
   }, [photo.id, getPhoto, eager, attempt])
   return (
     <span className="photo-img" ref={ref}>
-      {src && (
+      {source && (
         <img
-          src={src}
+          src={source.url}
           style={
             position
               ? {
@@ -108,7 +111,10 @@ function PhotoImage({
           alt={fullDate(photo.date) + " " + photo.angle}
           draggable={false}
           onError={() => status("error")}
-          onLoad={() => status("loaded")}
+          onLoad={() => {
+            status("loaded")
+            onReady?.(source)
+          }}
         />
       )}
       {state === "loading" && <LoaderCircle className="spin" size={23} />}
@@ -206,13 +212,49 @@ export function Photos() {
   )
 }
 
-type Draft = { url: string; blob: Blob; angle: Photo["angle"] }
+type PhotoSource = { url: string; blob: Blob }
+type Draft = PhotoSource & { angle: Photo["angle"]; captured: boolean }
+
+// Use the same stripped JPEG as the journal. No note, app link or original filename.
+function photoFile({ blob }: PhotoSource, index: number) {
+  return new File([blob], `GymHack-${index + 1}.jpg`, { type: "image/jpeg" })
+}
+function canOffer(files: File[]) {
+  try {
+    return files.length > 0 && !!navigator.share && navigator.canShare?.({ files }) === true
+  } catch {
+    return false
+  }
+}
+async function offerPhotos(files: File[]) {
+  try {
+    // WebKit needs transient activation. Never wait for storage or a fetch before this call.
+    await navigator.share({ files })
+    return "offered"
+  } catch (e) {
+    return e instanceof DOMException && e.name === "AbortError" ? "cancelled" : "fallback"
+  }
+}
+const saveHint = "在 iPhone 系统菜单中选「存储图像」。"
+const manualHint = "长按照片，选「存储到照片」。也可下载后在「文件」中打开，点分享，再选「存储图像」。"
+function DownloadPhoto({ url, name }: { url: string; name: string }) {
+  return (
+    <a className="btn light photo-download" href={url} download={name}>
+      <Download size={18} /> 下载图片
+    </a>
+  )
+}
 export function PhotoPanel({ file }: { file?: File }) {
-  const { date, close, save, today, go } = useApp()
+  const { date, save, today, go, notice, busy } = useApp()
   const [when, setDate] = useState(date)
   const [note, change] = useState("")
   const [angle, choose] = useState<Photo["angle"]>("正面")
   const [rows, setRows] = useState<Draft[]>([])
+  const [copy, setCopy] = useState(true)
+  const [manual, setManual] = useState(false)
+  const captured = useMemo(() => rows.filter((row) => row.captured), [rows])
+  const files = useMemo(() => captured.map(photoFile), [captured])
+  const native = useMemo(() => canOffer(files), [files])
   const [waist, measure] = useState("")
   const [after, post] = useState(false)
   const [live, useCamera] = useState(false)
@@ -223,7 +265,7 @@ export function PhotoPanel({ file }: { file?: File }) {
   const gallery = useRef<HTMLInputElement>(null)
   const urls = useRef(new Set<string>())
   const version = useRef(0)
-  const read = async (files: File[]) => {
+  const read = async (files: File[], captured = false) => {
     if (!files.length) return
     const token = ++version.current
     warn("")
@@ -234,7 +276,7 @@ export function PhotoPanel({ file }: { file?: File }) {
         if (version.current !== token) return
         const url = URL.createObjectURL(blob)
         urls.current.add(url)
-        setRows((prev) => [...prev, { blob, url, angle }])
+        setRows((prev) => [...prev, { blob, url, angle, captured }])
       }
     } catch (e) {
       warn(e instanceof Error ? e.message : "无法读取照片")
@@ -251,6 +293,7 @@ export function PhotoPanel({ file }: { file?: File }) {
     }
   }, [])
   const submit = async () => {
+    if (busy || work || !rows.length || manual) return
     if (!validDay(when) || when > today) {
       warn("请选择今天或更早的日期")
       return
@@ -271,23 +314,76 @@ export function PhotoPanel({ file }: { file?: File }) {
       },
       blob: row.blob,
     }))
-    if (await save(patches, `已保存 ${rows.length} 张照片`)) {
-      close()
-      go("photos")
+    const token = version.current
+    const exportCopy = copy && files.length > 0
+    processing("正在保存…")
+    const [saved, result] = await Promise.all([
+      save(patches),
+      exportCopy ? (native ? offerPhotos(files) : "fallback") : "skipped",
+    ])
+    if (version.current !== token) return
+    processing("")
+    if (!saved) {
+      if (result === "offered") setCopy(false)
+      return
     }
+    if (result === "fallback") {
+      setManual(true)
+      return
+    }
+    go("photos")
+    notice({
+      text:
+        result === "cancelled" ? "已存入 GymHack，已取消手机存图" : `已存入 GymHack · ${rows.length} 张照片`,
+    })
   }
   const apply = (v: Photo["angle"]) => {
     choose(v)
     setRows((prev) => prev.map((row) => ({ ...row, angle: v })))
   }
+  if (manual)
+    return (
+      <Panel key="copy" title="已存入 GymHack" footer={<Submit onClick={() => go("photos")}>完成</Submit>}>
+        <div className="stack">
+          <p className="subtle">{manualHint}</p>
+          {captured.map((row, i) => (
+            <div className="stack tight photo-copy" key={row.url}>
+              <img src={row.url} alt={"新拍照片 " + (i + 1)} />
+              <DownloadPhoto url={row.url} name={files[i].name} />
+            </div>
+          ))}
+        </div>
+      </Panel>
+    )
   return (
     <Panel
       title="体态打卡"
       footer={
         !live && (
-          <Submit disabled={!rows.length || !!work} onClick={submit}>
-            {work || "保存照片" + (rows.length > 1 ? " (" + rows.length + ")" : "")}
-          </Submit>
+          <>
+            {!!files.length && (
+              <label className="checkbox photo-copy-option">
+                <input
+                  type="checkbox"
+                  checked={copy}
+                  disabled={busy || !!work}
+                  onChange={(e) => setCopy(e.target.checked)}
+                />
+                <span>
+                  同时存到手机相册
+                  <small>
+                    {!copy
+                      ? "仅存入 GymHack。"
+                      : (captured.length !== rows.length ? `仅新拍的 ${files.length} 张。` : "") +
+                        (native ? saveHint : "下一步可长按新拍照片或下载图片。")}
+                  </small>
+                </span>
+              </label>
+            )}
+            <Submit disabled={!rows.length || !!work} onClick={submit}>
+              {work || "保存照片" + (rows.length > 1 ? " (" + rows.length + ")" : "")}
+            </Submit>
+          </>
         )
       }
     >
@@ -300,7 +396,7 @@ export function PhotoPanel({ file }: { file?: File }) {
           aria-label="用相机拍照"
           capture="user"
           onChange={(e) => {
-            void read(Array.from(e.target.files || []))
+            void read(Array.from(e.target.files || []), true)
             e.target.value = ""
           }}
         />
@@ -325,7 +421,7 @@ export function PhotoPanel({ file }: { file?: File }) {
             }}
             snap={(file) => {
               useCamera(false)
-              void read([file])
+              void read([file], true)
             }}
           />
         ) : (
@@ -414,7 +510,7 @@ export function PhotoPanel({ file }: { file?: File }) {
               />
             </label>
             <p className="subtle">
-              照片将压缩到长边最多 1600 像素，移除拍摄位置后同步到私有相册。手机相册中的原件保持不变。
+              GymHack 和导出的照片均为去除位置信息的 JPEG，长边最多 1600 像素。相册导入的原图不变。
             </p>
           </>
         )}
@@ -425,24 +521,52 @@ export function PhotoPanel({ file }: { file?: File }) {
 export function ViewerPanel({ photo }: { photo: Photo }) {
   const { open, remove, close } = useApp()
   const album = useAlbum()
+  const [source, ready] = useState<PhotoSource>()
+  const files = useMemo(() => (source ? [photoFile(source, 0)] : []), [source])
+  const native = useMemo(() => canOffer(files), [files])
+  const [fallback, setFallback] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const [cancelled, setCancelled] = useState(false)
+  const share = async () => {
+    if (!native || sharing) return
+    setSharing(true)
+    const result = await offerPhotos(files)
+    setSharing(false)
+    setCancelled(result === "cancelled")
+    setFallback(result === "fallback")
+  }
+  const manual = source && (!native || fallback)
   return (
     <Panel
       title={fullDate(photo.date) + " · " + photo.angle}
       wide
       footer={
-        <button
-          className="btn primary fill large"
-          disabled={album.length < 2}
-          onClick={() => open({ kind: "albumCompare", first: photo })}
-        >
-          <Columns2 size={19} />
-          {album.length < 2 ? "再添加一张后可对比" : "选择照片对比"}
-        </button>
+        <>
+          {source && (
+            <p className="subtle" role="status">
+              {manual ? manualHint : cancelled ? "已取消，可再次点「存到手机相册」。" : saveHint}
+            </p>
+          )}
+          <div className={album.length > 1 ? "photo-actions" : "stack"}>
+            {manual ? (
+              <DownloadPhoto url={source.url} name={files[0].name} />
+            ) : (
+              <button className="btn primary" disabled={!source || sharing} onClick={share}>
+                <Download size={18} /> 存到手机相册
+              </button>
+            )}
+            {album.length > 1 && (
+              <button className="btn light" onClick={() => open({ kind: "albumCompare", first: photo })}>
+                <Columns2 size={18} /> 选择照片对比
+              </button>
+            )}
+          </div>
+        </>
       }
     >
       <div className="stack">
         <div className="single-photo">
-          <PhotoImage photo={photo} eager />
+          <PhotoImage photo={photo} eager onReady={ready} />
         </div>
         {(photo.waist || photo.afterTraining) && (
           <small>

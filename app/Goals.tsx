@@ -417,7 +417,7 @@ export function PreferencesPanel({ reminders, calculate }: { reminders?: boolean
         ) : (
           <>
             <p className="muted">
-              到点还没记的项目会标橙。点首页的铃铛就能打卡。补剂用量可留空，或按自己的产品说明填写。
+              到点还没记的项目会标橙。点「今日」或「饮食」右上角的「待打卡」就能记录。补剂用量可留空，或按自己的产品说明填写。
             </p>
             {reminderKeys.map((key) => (
               <div key={key} className="reminder-input">

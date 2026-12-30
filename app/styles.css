@@ -1258,31 +1258,41 @@ nav {
   color: #9d4d09;
   font-weight: 550;
 }
-.reminder-jump {
-  position: relative;
-  width: 36px;
-  height: 40px;
+.due-button {
+  flex: none;
+  min-height: 44px;
+  gap: 4px;
+  color: var(--pine);
+  font-weight: 620;
+  font-size: 0.84rem;
+  white-space: nowrap;
 }
-.reminder-jump b {
-  position: absolute;
-  top: 2px;
-  right: -1px;
-  background: #bc5305;
-  color: white;
-  border: 2px solid var(--paper);
-  font-size: 11px;
-  line-height: 16px;
-  height: 20px;
-  min-width: 20px;
-  border-radius: 12px;
+.due-button b {
+  color: #754409;
+  background: #ffebbf;
+  line-height: 1.45;
+  min-width: 1.45em;
+  border-radius: 7px;
   text-align: center;
 }
-.supplement-card:focus {
-  outline: none;
+.panel .check-main {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
 }
-.supplement-card:focus-visible {
-  outline: 2px solid var(--fern);
-  outline-offset: 3px;
+.check-action {
+  color: var(--pine);
+  font-weight: 630;
+  font-size: 0.9rem;
+  background: var(--mist);
+  padding: 8px 15px;
+  border-radius: 12px;
+}
+.checked .check-action {
+  font-size: 0.82rem;
+  color: var(--muted);
+  background: transparent;
+  padding-inline: 0;
 }
 .tick {
   border: 1.6px solid #c8cdc5;

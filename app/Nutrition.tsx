@@ -329,9 +329,8 @@ export function NutritionCard({ detail = false }: { detail?: boolean }) {
 }
 
 const icons = { protein: Milk, creatine: FlaskConical, fish: Fish, vitamin: Pill }
-function useDue() {
+function useDue(done: Reminder[]) {
   const { prefs, date, today } = useApp()
-  const { done } = useConsumed()
   const [clock, setClock] = useState(Date.now())
   useEffect(() => {
     const refresh = () => setClock(Date.now())
@@ -344,33 +343,33 @@ function useDue() {
   }, [])
   return date === today ? dueToday(prefs, done, clock) : []
 }
-export function DueBell() {
-  const due = useDue()
+export function DueButton() {
+  const { open } = useApp()
+  const { done } = useConsumed()
+  const due = useDue(done)
   if (!due.length) return null
-  const message = due.map((k) => supplementNames[k]).join("、") + "待打卡"
   return (
     <button
-      className="icon-btn reminder-jump"
-      aria-label={message + "，查看每日打卡"}
-      title={message}
-      onClick={() => {
-        const target = document.getElementById("check-in")
-        target?.scrollIntoView({
-          block: "center",
-          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        })
-        target?.focus({ preventScroll: true })
-      }}
+      className="due-button"
+      aria-haspopup="dialog"
+      aria-label={`待打卡 ${due.length} 项，${due.map((k) => supplementNames[k]).join("、")}`}
+      onClick={() => open({ kind: "reminders" })}
     >
-      <Bell size={20} />
-      <b>{due.length}</b>
+      待打卡 <b>{due.length}</b>
     </button>
   )
 }
-export function Supplements() {
+function CheckList({ reminders = false }: { reminders?: boolean }) {
   const { prefs, open, save, remove, busy, date } = useApp()
   const { macros, taken, done, goals } = useConsumed()
-  const due = useDue()
+  const due = useDue(done)
+  // Keep rows in place for undo. A second tap must never hit the next supplement.
+  const [initialDone] = useState(done)
+  const items = reminders
+    ? reminderKeys.filter(
+        (k) => due.includes(k) || (k !== "protein" && done.includes(k) && !initialDone.includes(k)),
+      )
+    : reminderKeys
   const toggle = async (key: Supplement) => {
     const found = taken.find((e) => e.name === key)
     if (found) {
@@ -393,22 +392,14 @@ export function Supplements() {
     )
   }
   return (
-    <section className="surface supplement-card" id="check-in" tabIndex={-1} aria-label="每日打卡">
-      <SectionTitle
-        action={
-          <button
-            className="icon-btn"
-            aria-label="设置每日提醒"
-            onClick={() => open({ kind: "prefs", reminders: true })}
-          >
-            <Bell size={19} />
-          </button>
-        }
-      >
-        每日打卡 <span className="title-count">{done.length}/4</span>
-      </SectionTitle>
+    <>
+      {reminders && (
+        <p className="subtle" role="status">
+          {due.length ? "以下项目已到提醒时间，按实际摄入记录。" : "当前提醒已全部完成。"}
+        </p>
+      )}
       <div className="check-list">
-        {reminderKeys.map((k) => {
+        {items.map((k) => {
           const Icon = icons[k],
             checked = done.includes(k)
           const record = taken.find((t) => t.name === k)
@@ -432,28 +423,83 @@ export function Supplements() {
               </span>
               <span className="check-main">
                 {supplementNames[k]}
-                {value && <small>{value}</small>}
+                {reminders ? (
+                  <small>
+                    {prefs.times[k]} 提醒{value ? " · " + value : ""}
+                  </small>
+                ) : (
+                  value && <small>{value}</small>
+                )}
               </span>
-              <small className={due.includes(k) ? "due" : ""}>
-                {checked
-                  ? record
-                    ? timeOf(record.created)
-                    : "已达标"
-                  : due.includes(k)
-                    ? "待打卡"
-                    : prefs.times[k]}
-              </small>
-              {k === "protein" && !checked ? (
-                <span className="tick">
-                  <Plus size={15} />
+              {reminders ? (
+                <span className="check-action">
+                  {checked ? "已打卡 · 撤销" : k === "protein" ? "记蛋白质" : "打卡"}
                 </span>
               ) : (
-                <Tick on={checked} />
+                <>
+                  <small className={due.includes(k) ? "due" : ""}>
+                    {checked
+                      ? record
+                        ? timeOf(record.created)
+                        : "已达标"
+                      : due.includes(k)
+                        ? "待打卡"
+                        : prefs.times[k]}
+                  </small>
+                  {k === "protein" && !checked ? (
+                    <span className="tick">
+                      <Plus size={15} />
+                    </span>
+                  ) : (
+                    <Tick on={checked} />
+                  )}
+                </>
               )}
             </button>
           )
         })}
       </div>
+    </>
+  )
+}
+export function ReminderPanel() {
+  const { open, busy, today } = useApp()
+  return (
+    <Panel
+      title="今日待打卡"
+      footer={
+        <button
+          className="btn light"
+          disabled={busy}
+          onClick={() => open({ kind: "prefs", reminders: true })}
+        >
+          <Settings2 size={18} /> 设置提醒时间
+        </button>
+      }
+    >
+      <CheckList key={today} reminders />
+    </Panel>
+  )
+}
+export function Supplements() {
+  const { open } = useApp()
+  const { done } = useConsumed()
+  return (
+    <section className="surface supplement-card" aria-label="每日打卡">
+      <SectionTitle
+        action={
+          <button
+            className="icon-btn"
+            aria-label="设置每日提醒"
+            onClick={() => open({ kind: "prefs", reminders: true })}
+          >
+            <Bell size={19} />
+          </button>
+        }
+      >
+        每日打卡 <span className="title-count">{done.length}/4</span>
+      </SectionTitle>
+      <CheckList />
     </section>
   )
 }

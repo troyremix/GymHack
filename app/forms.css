@@ -126,6 +126,41 @@
   margin-top: 6px;
   color: var(--ink);
 }
+.photo-copy-option {
+  margin: 0;
+  font-weight: 620;
+  cursor: pointer;
+  min-height: 44px;
+}
+.photo-copy-option small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.82rem;
+  font-weight: 450;
+  color: var(--muted);
+}
+.photo-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  color: var(--pine);
+}
+.photo-copy img {
+  max-height: 50dvh;
+  object-fit: contain;
+  border-radius: 14px;
+  min-width: 0;
+}
+.photo-copy img,
+.single-photo img {
+  -webkit-touch-callout: default;
+}
+.panel-actions .photo-actions .btn {
+  padding-inline: 5px;
+  gap: 5px;
+  font-size: min(0.94rem, 4vw);
+}
 .confirm-line {
   display: flex;
   gap: 10px;

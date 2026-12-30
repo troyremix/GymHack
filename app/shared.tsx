@@ -40,6 +40,7 @@ export type Sheet =
       protein?: boolean
     }
   | { kind: "prefs"; reminders?: boolean; calculate?: boolean }
+  | { kind: "reminders" }
   | { kind: "photo"; file?: File }
   | { kind: "photoView"; photo: Photo }
   | { kind: "albumCompare"; first?: Photo }
