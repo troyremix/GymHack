@@ -1,4 +1,4 @@
-import { assistedLift, canonical, exerciseKey, exerciseNames, guideFor } from "./exercises"
+import { assistedLift, exerciseKey, exerciseLabel, exerciseNames, guideFor } from "./exercises"
 import { kilograms, numbers } from "./numerals"
 import { dayKey, pretty, shift } from "./date"
 import { makeWorkout, type SetInput, type Workout } from "./model"
@@ -21,15 +21,19 @@ export function formatSet(w: SetInput) {
   ]
   return values.filter(Boolean).join(" × ")
 }
-export function groupSets(workouts: Workout[]) {
+export function groupSets(workouts: Workout[], references: readonly { name: string }[] = []) {
   const groups = new Map<string, { name: string; sets: number; max: number | null; entries: Workout[] }>()
   for (const w of workouts) {
-    const name = canonical(w.name)
-    const key = exerciseKey(name)
-    const g = groups.get(key) || { name, sets: 0, max: null, entries: [] as Workout[] }
+    const key = exerciseKey(w.name)
+    const g = groups.get(key) || {
+      name: exerciseLabel(w.name, workouts, references),
+      sets: 0,
+      max: null,
+      entries: [] as Workout[],
+    }
     g.sets += w.sets
     if (!w.warmup && w.unit === "次" && w.kg !== null) {
-      const assisted = assistedLift(name)
+      const assisted = assistedLift(w.name)
       if (g.max === null || g.max === 0) g.max = w.kg
       else if (w.kg > 0) g.max = assisted ? Math.min(g.max, w.kg) : Math.max(g.max, w.kg)
     }
@@ -396,9 +400,9 @@ export function parseWorkout(
         }
       }
       const extra = cleanPrefix(prefix.replace(phaseLabel, "").replace(/补记|补录/g, ""))
-      let name = canonical(match[0])
+      let name = exerciseLabel(match[0])
       if (movementModifier.test(extra)) {
-        name = canonical(extra + match[0])
+        name = exerciseLabel(extra + match[0])
         // Once consumed by the movement name, a modifier isn't a set note.
         prefix = prefix.replace(extra, "")
       }

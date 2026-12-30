@@ -1,7 +1,7 @@
 import { base, benchmarksOf, byKind, totals, type Entry, type Preferences, type Food } from "./model"
 import { rangeDays, shift, weekday, pretty, round } from "./date"
 import { goalsForDay, directions, estimateTargets, previousGoals } from "./targets"
-import { canonical, exerciseKey, guideFor, similar } from "./exercises"
+import { canonical, exerciseKey, preferredName, guideFor, similar } from "./exercises"
 import { revisionsByKey } from "./bests"
 import { records, sessionDay, volume, progression } from "./training"
 import { dayForDate, progress } from "./plan"
@@ -80,7 +80,7 @@ export function weekly(entries: Entry[], prefs: Preferences, today: string, prev
       baseline.find((w) => w.date <= end && similar(w.name, name)),
       revisions.get(exerciseKey(name)),
     )
-    if (stats.reasons.length) prs.push(name + " · " + stats.reasons[0])
+    if (stats.reasons.length) prs.push(preferredName(name, current, baseline) + " · " + stats.reasons[0])
   }
   const foods = mealsByDate(entries, start, end)
   let protein = 0,

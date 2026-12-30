@@ -1,7 +1,8 @@
 "use client"
 import { useCallback, useEffect, useState } from "react"
 import { Timer } from "lucide-react"
-import { byKind, type Workout, type Entry } from "../lib/model"
+import { benchmarksOf, byKind, type Workout, type Entry } from "../lib/model"
+import { preferredName } from "../lib/exercises"
 import { dayKey, pad, pretty } from "../lib/date"
 import { nextUp } from "../lib/training"
 import { useApp } from "./shared"
@@ -50,7 +51,7 @@ export function useRest(account: string, entries: Entry[], today: string) {
   return { timer, owner, start, extend, write }
 }
 export function RestStrip() {
-  const { rest, date, today, todayRows, day } = useApp()
+  const { rest, date, today, todayRows, day, entries } = useApp()
   const { timer, owner } = rest
   const [now, set] = useState(() => Date.now())
   const end = timer?.end || 0
@@ -73,7 +74,8 @@ export function RestStrip() {
     ? next.next.name + " · 第 " + next.number + " 组"
     : day?.exercises.length
       ? "计划已完成"
-      : owner.name + (owner.kg ? " · " + pretty(owner.kg, 2) + " kg" : "")
+      : preferredName(owner.name, training, benchmarksOf(entries)) +
+        (owner.kg ? " · " + pretty(owner.kg, 2) + " kg" : "")
   return (
     <div className={"rest-strip" + (seconds ? "" : " ready")}>
       <div>

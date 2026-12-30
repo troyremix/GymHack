@@ -127,6 +127,92 @@ async function checkTrainingControls(scope) {
   await expect(scope.locator(".lucide-mic, .reserve-btn")).toHaveCount(0)
 }
 
+test("leg press keeps 倒蹬 across quick entry, grouping, suggestions, edits and reload", async ({
+  page,
+}, info) => {
+  const panel = await quickPreview(page, "倒蹬 87.5×8")
+  await expect(panel.locator(".quick-result .line b")).toHaveText("倒蹬")
+  await frame(page, info, "leg-press-preview")
+  await confirmQuick(page)
+  const row = page.locator(".workout-row")
+  const best = page.locator(".best-feature > span")
+  await expect(page.locator(".rest-strip")).toContainText("倒蹬")
+  await expect(best).toHaveText("倒蹬")
+  await expect(row).toContainText("倒蹬")
+  await expect(row).not.toContainText("腿举")
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+  await page.reload()
+  await expect(row).toContainText("倒蹬")
+  await expect(best).toHaveText("倒蹬")
+  await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }))
+  await frame(page, info, "leg-press-log")
+  await row.click()
+  await button(page, "再记一组").click()
+  const exercise = panel.getByPlaceholder("搜索动作，或输入自定义名称")
+  await expect(exercise).toHaveValue("倒蹬")
+  await expect(panel.getByLabel("重量", { exact: true })).toHaveValue("87.5")
+  await button(panel, "关闭").click()
+  await button(page, "手动记录").click()
+  await exercise.fill("倒蹬")
+  await button(panel, "倒蹬").click()
+  await expect(exercise).toHaveValue("倒蹬")
+  await button(panel, "保存训练").click()
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText("2 组")
+  await expect(page.locator(".volume-tag")).toContainText("1400 kg")
+  await expect(button(page, "个人纪录")).toContainText("1 个动作")
+  await page.locator(".workout-entry .line-button").first().click()
+  await expect(exercise).toHaveValue("倒蹬")
+  await button(panel, "关闭").click()
+})
+test("a prior normalized leg press uses the Dot label without rewriting that workout", async ({
+  page,
+  journal: worker,
+}) => {
+  const db = await worker.getD1Database("DB")
+  const owner = createHash("sha256").update("gymhack:synthetic-owner").digest("hex")
+  const date = await page.evaluate(() =>
+    new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+  )
+  const id = randomUUID()
+  const entries = [
+    {
+      id: "benchmarks",
+      kind: "benchmarks",
+      source: "Dot",
+      date: "2025-05-12",
+      items: [{ name: "倒蹬", kg: 65, date: "2025-05-12" }],
+    },
+    { id, kind: "workout", date, name: "腿举", kg: 85, sets: 1, reps: 8, unit: "次" },
+  ]
+  await db.batch(
+    entries.map((e) =>
+      db
+        .prepare("INSERT INTO entries(owner,id,rev,payload) VALUES (?,?,?,?)")
+        .bind(owner, e.id, Date.now() + "-" + randomUUID(), JSON.stringify({ created: Date.now(), ...e })),
+    ),
+  )
+  await page.reload()
+  const row = page.locator(".workout-row")
+  await expect(row).toContainText("倒蹬")
+  await expect(row).toContainText("新高")
+  await expect(page.locator(".best-feature > span")).toHaveText("倒蹬")
+  const panel = await quickPreview(page, "再来一组")
+  await expect(panel.locator(".quick-result .line b")).toHaveText("倒蹬")
+  await button(panel, "关闭").click()
+  await recordQuick(page, "倒蹬 90×6")
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText("2 组")
+  await expect(row).toContainText("90 kg")
+  await expect(page.locator(".best-feature b")).toContainText("90 kg")
+  const previous = await db
+    .prepare("SELECT payload FROM entries WHERE owner=? AND id=?")
+    .bind(owner, id)
+    .first()
+  expect(JSON.parse(previous.payload).name).toBe("腿举")
+})
+
 test("personal training, text entry, meals and progress", async ({ page }, info) => {
   await checkTrainingControls(page)
   await frame(page, info, "today")

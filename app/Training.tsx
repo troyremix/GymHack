@@ -19,7 +19,15 @@ import { pretty, shortDate, timeOf, validDay } from "../lib/date"
 import { revisionsByKey } from "../lib/bests"
 import { WorkoutRows } from "./WorkoutRows"
 import { PersonalBests } from "./PersonalBests"
-import { assistedLift, exerciseKey, guideFor, guides, similar, exerciseNames } from "../lib/exercises"
+import {
+  assistedLift,
+  exerciseKey,
+  guideFor,
+  guides,
+  similar,
+  exerciseNames,
+  preferredName,
+} from "../lib/exercises"
 import { benchmarksOf, byKind, makeWorkout, type SetInput, type Workout, units } from "../lib/model"
 import { formatSet, groupSets } from "../lib/workout-text"
 import { inputEntries, interpret } from "../lib/training-input"
@@ -54,8 +62,8 @@ const blank: SetInput = { name: "", kg: null, sets: 1, reps: null, unit: "次" }
 function lastOf(name: string, history: Workout[]) {
   return history.find((e) => !e.warmup && similar(name, e.name))
 }
-function setFrom(w: Workout): SetInput {
-  return { name: w.name, sets: 1, kg: w.kg, reps: w.reps, unit: w.unit }
+function setFrom(w: Workout, groupName: string): SetInput {
+  return { name: preferredName(w.name, groupName), sets: 1, kg: w.kg, reps: w.reps, unit: w.unit }
 }
 function Hero() {
   const { open, date, today, todayRows, day } = useApp()
@@ -181,11 +189,11 @@ function QuickActions() {
 function TrainingLog() {
   const { open, entries, todayRows, date, day, today } = useApp()
   const training = byKind(todayRows, "workout")
-  const grouped = groupSets(training)
   const baselines = benchmarksOf(entries)
+  const grouped = groupSets(training, baselines)
   const revisions = revisionsByKey(entries, date)
   const history = byKind(entries, "workout").filter((w) => w.date < date)
-  const recent = groupSets(history).slice(0, 4)
+  const recent = groupSets(history, baselines).slice(0, 4)
   const workVolume = volume(training)
   const [expanded, setExpanded] = useState("")
   return (
@@ -274,7 +282,7 @@ function TrainingLog() {
                     <WorkoutRows entries={g.entries} />
                     <button
                       className="text-btn"
-                      onClick={() => open({ kind: "workout", initial: setFrom(g.entries[0]) })}
+                      onClick={() => open({ kind: "workout", initial: setFrom(g.entries[0], g.name) })}
                     >
                       <Plus size={17} />
                       再记一组
@@ -306,7 +314,7 @@ function TrainingLog() {
           {recent.map((g) => (
             <button
               className="chip"
-              onClick={() => open({ kind: "workout", initial: setFrom(g.entries[0]) })}
+              onClick={() => open({ kind: "workout", initial: setFrom(g.entries[0], g.name) })}
               key={g.name}
             >
               {g.name}
@@ -366,7 +374,8 @@ export function WorkoutPanel({
   const { save, close, entries, date, remove, setDate, today, day } = useApp()
   const chosen = entry || initial || blank
   const editing = !!entry || !!correctLast
-  const [name, setName] = useState(chosen.name || draft || "")
+  const baselines = benchmarksOf(entries)
+  const [name, setName] = useState(() => preferredName(chosen.name || draft || "", baselines))
   const [kg, kgSet] = useState(chosen.kg?.toString() || "")
   const [sets, setsSet] = useState(String(chosen.sets))
   const [reps, repsSet] = useState(chosen.reps?.toString() || "")
@@ -384,15 +393,16 @@ export function WorkoutPanel({
     day?.exercises.find((e) => e.id === chosen.planItem && similar(e.name, name)) ||
     day?.exercises.find((e) => similar(e.name, name))
   const goal = planned && progression(planned, when, workouts)
-  const baselines = benchmarksOf(entries)
   const benchmark = baselines.find((b) => similar(b.name, name))
-  const names = [...workouts.slice(0, 50), ...baselines, ...guides].map((w) => w.name)
+  const recent = workouts.slice(0, 50)
+  const query = name.trim()
+  const names = [...recent, ...baselines, ...guides].map((w) =>
+    preferredName(w.name, query, recent, baselines),
+  )
   const shown = new Set<string>()
   const options = names
     .filter((n) =>
-      [n, ...(guideFor(n)?.aliases || [])].some((alias) =>
-        alias.toLowerCase().includes(name.trim().toLowerCase()),
-      ),
+      [n, ...(guideFor(n)?.aliases || [])].some((alias) => alias.toLowerCase().includes(query.toLowerCase())),
     )
     .filter((n) => {
       const key = exerciseKey(n)
@@ -602,9 +612,11 @@ export function QuickWorkoutPanel() {
       viewport.removeEventListener("scroll", fit)
     }
   }, [])
-  const personal = useMemo(() => benchmarksOf(entries).map((b) => b.name), [entries])
+  const baselines = useMemo(() => benchmarksOf(entries), [entries])
+  const personal = useMemo(() => baselines.map((b) => b.name), [baselines])
   const rows = byKind(todayRows, "workout")
   const last = rows[0]
+  const label = (name: string) => preferredName(name, rows, baselines)
   const value = input.trim()
   const result = interpret(value, date, rows, today, Date.now(), personal)
   const undo =
@@ -625,7 +637,7 @@ export function QuickWorkoutPanel() {
   const switchTo = result.context && last && next && !similar(last.name, next.name) ? next : null
   const review = [
     result.review,
-    switchTo && "计划下一项是" + switchTo.name + "，请确认继续" + last.name,
+    switchTo && "计划下一项是" + switchTo.name + "，请确认继续" + label(last.name),
     result.restOnly && (!last || last.warmup || date !== today) && "今天还没有可以开始计时的正式组",
   ]
     .filter(Boolean)
@@ -679,9 +691,9 @@ export function QuickWorkoutPanel() {
     }
     const row = saved.at(-1)!
     const message = result.edit
-      ? "已改上一组 · " + row.name + " · " + formatSet(row)
+      ? "已改上一组 · " + label(row.name) + " · " + formatSet(row)
       : saved.length === 1
-        ? row.name + " · " + formatSet(row)
+        ? label(row.name) + " · " + formatSet(row)
         : shortDate(result.date) + " 已记录 " + saved.length + " 条训练"
     const timed =
       !result.edit &&
@@ -704,7 +716,7 @@ export function QuickWorkoutPanel() {
     if (swap) return "查看替代动作"
     if (result.edit) return "修改上一组"
     if (result.context && last?.warmup && !result.items[0]?.warmup) return "确认记为正式组"
-    if (switchTo) return "继续" + last.name
+    if (switchTo) return "继续" + label(last.name)
     return "确认记录"
   }
   return (
@@ -758,7 +770,7 @@ export function QuickWorkoutPanel() {
               <b>卧推 60 3 8</b>
               <span>60 kg × 3 组 × 8 次</span>
             </p>
-            {last && <small>上组是{last.name}，可直接输入「8次」或「上一组改成7次」。</small>}
+            {last && <small>上组是{label(last.name)}，可直接输入「8次」或「上一组改成7次」。</small>}
           </div>
         ) : (
           <div className="quick-result" aria-live="polite" aria-atomic="true">
@@ -786,7 +798,7 @@ export function QuickWorkoutPanel() {
               result.items.map((w, i) => (
                 <div className="line" key={i}>
                   <b>
-                    {w.name}
+                    {label(w.name)}
                     {w.warmup ? " · 热身" : ""}
                   </b>
                   <span>{formatSet(w)}</span>

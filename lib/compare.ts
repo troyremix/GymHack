@@ -1,7 +1,7 @@
 import { rangeDays, shift, pretty, round } from "./date"
-import { canonical, similar } from "./exercises"
+import { canonical, preferredName, similar } from "./exercises"
 import { strength } from "./training"
-import { byKind, type Entry, type Photo } from "./model"
+import { benchmarksOf, byKind, type Entry, type Photo } from "./model"
 
 export function comparisonPhoto(album: Photo[], focus: Photo) {
   const others = album.filter((p) => p.id !== focus.id)
@@ -61,7 +61,7 @@ export function photoChanges(a: Photo, b: Photo, entries: Entry[]) {
       const l = strength(first.filter((w) => similar(w.name, name))).estimate
       const r = strength(last.filter((w) => similar(w.name, name))).estimate
       if (!l || !r) continue
-      compare(name + " · 各近 7 天预估 1RM", l, r, "kg")
+      compare(preferredName(name, last, benchmarksOf(entries)) + " · 各近 7 天预估 1RM", l, r, "kg")
       break
     }
   return changes

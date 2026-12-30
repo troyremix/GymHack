@@ -1,4 +1,4 @@
-import { assistedLift, canonical, exerciseKey, guideFor } from "./exercises"
+import { assistedLift, exerciseLabel, exerciseKey, guideFor, preferredName } from "./exercises"
 import { dayKey } from "./date"
 import {
   benchmarksOf,
@@ -75,13 +75,14 @@ function better(a: Peak, b: Peak, assisted: boolean) {
 export function personalBests(entries: Entry[], today: string) {
   type RecordWithDays = PersonalBest & { daily: Map<string, Peak> }
   const records = new Map<string, RecordWithDays>()
+  const workouts = byKind(entries, "workout").filter((w) => w.date <= today)
   function recordFor(name: string, point: Peak, baseline?: Benchmark): RecordWithDays {
     const key = exerciseKey(name)
     const existing = records.get(key)
     if (existing) return existing
     const result = {
       key,
-      name: baseline?.name ?? canonical(name),
+      name: preferredName(baseline?.name ?? exerciseLabel(name), workouts),
       assisted: !!baseline?.assisted || assistedLift(name),
       perHand: !!baseline?.perHand,
       peak: point,
@@ -116,7 +117,7 @@ export function personalBests(entries: Entry[], today: string) {
     result.revision = revision
     result.peak = point
   }
-  for (const w of byKind(entries, "workout")) {
+  for (const w of workouts) {
     if (w.warmup || w.unit !== "次" || !w.kg) continue
     consider(w, { date: w.date, kg: w.kg, reps: w.reps, sets: w.sets, source: "GymHack" })
   }

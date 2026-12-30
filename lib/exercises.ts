@@ -358,6 +358,22 @@ export function guideFor(name: string): Guide | undefined {
   return dict.get(normalize(name.replace(/^(?:自重|负重|徒手)/, "")))
 }
 export const canonical = (name: string) => guideFor(name)?.name || name.trim()
+// Keep the old identity for history, plan matching and manual PR ids. Older
+// quick entries lost the spelling 倒蹬, but Dot and hand-entered sets can retain it.
+const displayAliases = new Map([["腿举", "倒蹬"]])
+type NameSource = string | readonly { name: string }[]
+export function preferredName(name: string, ...sources: NameSource[]) {
+  const alias = displayAliases.get(name)
+  if (!alias) return name
+  return sources.some((source) =>
+    typeof source === "string" ? source === alias : source.some((r) => r.name === alias),
+  )
+    ? alias
+    : name
+}
+export function exerciseLabel(name: string, ...sources: NameSource[]) {
+  return preferredName(canonical(name), name.trim(), ...sources)
+}
 export const exerciseKey = (name: string) => {
   const key = canonical(name.normalize("NFKC").trim()).toLowerCase()
   return key.replace(/[\s_-]/g, "") || key

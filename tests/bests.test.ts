@@ -4,7 +4,7 @@ import { makeBestRevision, personalBests, matchesBest, revisionsByKey } from "..
 import { base, defaultPrefs, entrySchema, makeWorkout, type Benchmark, type Of } from "../lib/model"
 import { exerciseKey, similar } from "../lib/exercises"
 import { inputEntries, interpret } from "../lib/training-input"
-import { records, strength, volume } from "../lib/training"
+import { alternatives, nextUp, plannedSet, records, strength, volume } from "../lib/training"
 import { groupSets } from "../lib/workout-text"
 import { weekly } from "../lib/weekly"
 const now = "2026-02-06",
@@ -17,6 +17,61 @@ const reference = (...items: Benchmark[]): Of<"benchmarks"> => ({
   kind: "benchmarks",
   source: "Dot",
   items,
+})
+test("倒蹬 keeps its typed label while older 腿举 sets, plans and manual best IDs still match", async () => {
+  const parsed = interpret("倒蹬 87.5×8", now, [], now)
+  assert.equal(parsed.review, "")
+  assert.equal(parsed.items[0].name, "倒蹬")
+  const [logged] = inputEntries(parsed)
+  assert.equal(logged.name, "倒蹬")
+  assert.equal(interpret("再来一组", now, [logged], now).items[0].name, "倒蹬")
+  assert.equal(interpret("腿举 82×6", now, [], now).items[0].name, "腿举")
+  assert.equal(exerciseKey("倒蹬"), "腿举")
+  assert.ok(similar("leg press", "倒蹬"))
+  assert.equal((await adjust("倒蹬", 80)).id, (await adjust("腿举", 80)).id)
+  assert.ok(alternatives("倒蹬").some((a) => a.name === "哈克深蹲"))
+  assert.ok(!alternatives("倒蹬").some((a) => similar(a.name, "倒蹬")))
+  const day = {
+    id: "leg",
+    weekday: null,
+    title: "练腿",
+    note: "",
+    exercises: [{ id: "press", name: "腿举", sets: 3, reps: "8", load: null, note: "" }],
+  }
+  assert.equal(nextUp(day, [logged])?.number, 2)
+  assert.equal(plannedSet(day.exercises[0], 1, now, [logged]).kg, 87.5)
+  const legacy = w("腿举", 82)
+  const seed = reference({ name: "腿举", date: old, kg: 75 })
+  for (const rows of [
+    [legacy, logged],
+    [logged, legacy],
+  ]) {
+    const groups = groupSets(rows)
+    assert.deepEqual(
+      groups.map((g) => [g.name, g.sets, g.max]),
+      [["倒蹬", 2, 87.5]],
+    )
+    assert.equal(volume(rows), 82 * 5 + 87.5 * 8)
+    const entries = [seed, ...rows]
+    const list = personalBests(entries, now)
+    assert.deepEqual(
+      list.map((p) => [p.name, p.days.length, p.peak.kg]),
+      [["倒蹬", 2, 87.5]],
+    )
+    for (const query of ["倒蹬", "腿举", "leg press"]) assert.ok(matchesBest(list[0], query))
+    assert.deepEqual(weekly(entries, defaultPrefs, now).prs, ["倒蹬 · 重量新高"])
+  }
+})
+test("the imported 倒蹬 name restores old normalized sets without changing stored rows", () => {
+  const seed = reference({ name: "倒蹬", date: old, kg: 75 })
+  const legacy = w("腿举", 85)
+  const original = structuredClone(legacy)
+  assert.equal(groupSets([legacy])[0].name, "腿举")
+  assert.equal(personalBests([legacy], now)[0].name, "腿举")
+  assert.equal(groupSets([legacy], seed.items)[0].name, "倒蹬")
+  assert.equal(personalBests([legacy, seed], now)[0].name, "倒蹬")
+  assert.deepEqual(weekly([legacy, seed], defaultPrefs, now).prs, ["倒蹬 · 重量新高"])
+  assert.deepEqual(legacy, original)
 })
 test("a historical weight has a date but creates no implied workout or weekly totals", () => {
   const seed = reference({ name: "腿举", kg: 142.5, date: prior })
