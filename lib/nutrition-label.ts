@@ -208,3 +208,306 @@ export function buildLabelLog(
   )
   return { item }
 }
+
+export type ParsedLabel = {
+  basis?: LabelBasisKind
+  servingSize?: string
+  servingUnit?: ServingUnit
+  energy?: string
+  energyUnit?: EnergyUnit
+  protein?: string
+  fat?: string
+  carbs?: string
+  fiber?: string
+  matched: string[]
+}
+
+type MainField = "energy" | "protein" | "fat" | "carbs" | "fiber"
+type SlotKind = MainField | "other"
+
+const macroLimits: Record<Exclude<MainField, "energy">, number> = {
+  protein: 3000,
+  fat: 5000,
+  carbs: 10000,
+  fiber: 3000,
+}
+
+const subNutrientPattern =
+  /^(?:[ωw]-?\s*\d+\s*(?:多不饱和|单不饱和|不饱和)?脂肪酸?|omega[\s\-]*\d+[^0-9\s]*|(?:饱和|反式|单不饱和|多不饱和|不饱和|反式不饱和)[^0-9\s]*脂肪酸?|[^0-9\s]*脂肪酸|胆固醇|(?:总|添加|游离)?糖(?:类|醇)?(?=$|[\s:：/／(（\d])|淀粉|乳糖|果糖|蔗糖|钠|钾|镁|锌|钙|铁|磷|硒|碘|铜|锰|氯|氟|(?:维生素|维他命)\s*[a-z]\d*|叶酸|烟酸|泛酸|生物素|胆碱|牛磺酸|咖啡因|茶多酚|益生菌|胶原蛋白|sodium|potassium|calcium|iron|vitamin\s*[a-z]?\d*|sugar|saturated\s*fat|trans\s*fat|cholesterol)/i
+
+const mainPatterns: [MainField, RegExp][] = [
+  ["energy", /^(?:总?能量|热量|energy)(?=$|[\s:：/／(（\d])/i],
+  ["protein", /^(?:蛋白质|蛋白|protein)(?=$|[\s:：/／(（\d])/i],
+  ["fat", /^(?:总?脂肪|total\s*fat|fat)(?=$|[\s:：/／(（\d])/i],
+  ["carbs", /^(?:总?碳水化合物|碳水|carbohydrates?|carbs?)(?=$|[\s:：/／(（\d])/i],
+  ["fiber", /^(?:总?膳食纤维|可溶性膳食纤维|不可溶性膳食纤维|纤维素?|dietary\s*fiber|fiber)(?=$|[\s:：/／(（\d])/i],
+]
+
+const headerNoise = /^(?:营养成分表|营养信息|nutrition\s*facts?|项目|营养素|每\s*100|每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)|每\s*\d|nrv\s*%?|营养素参考值)/i
+
+function cleanLead(line: string) {
+  return line.replace(/^[\s\-—–·•▪*]+/, "").trim()
+}
+
+function classifyRow(line: string): { kind: SlotKind; rest: string } | null {
+  const cleaned = cleanLead(line)
+  if (!cleaned || headerNoise.test(cleaned)) return null
+  if (subNutrientPattern.test(cleaned)) {
+    const rest = cleaned.replace(subNutrientPattern, "").trim()
+    return { kind: "other", rest }
+  }
+  for (const [kind, pattern] of mainPatterns) {
+    const match = cleaned.match(pattern)
+    if (match) return { kind, rest: cleaned.slice(match[0].length).trim() }
+  }
+  return null
+}
+
+function parseBasis(lines: string[], text: string): Pick<ParsedLabel, "basis" | "servingSize" | "servingUnit"> {
+  if (/(?:每|\/)\s*100\s*(?:克|g)(?![a-z])/i.test(text)) return { basis: "每100克" }
+  if (/(?:每|\/)\s*100\s*(?:毫升|ml)(?![a-z])/i.test(text)) return { basis: "每100毫升" }
+
+  const servingInline = text.match(
+    /每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)\s*[（(]?\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)(?![a-z])\s*[)）]?/i,
+  )
+  if (servingInline) {
+    const size = Number(servingInline[1])
+    if (size > 0 && size <= 10000) {
+      return {
+        basis: "每份",
+        servingSize: servingInline[1],
+        servingUnit: /ml|毫升/i.test(servingInline[2]) ? "ml" : "g",
+      }
+    }
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    if (/^每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)$/i.test(lines[i])) {
+      const next = lines[i + 1]?.match(/^[（(]?\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)\s*[)）]?$/i)
+      if (next) {
+        const size = Number(next[1])
+        if (size > 0 && size <= 10000) {
+          return {
+            basis: "每份",
+            servingSize: next[1],
+            servingUnit: /ml|毫升/i.test(next[2]) ? "ml" : "g",
+          }
+        }
+      }
+      return { basis: "每份" }
+    }
+  }
+
+  const customAmount = text.match(/每\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)(?![a-z])/i)
+  if (customAmount) {
+    const size = Number(customAmount[1])
+    if (size > 0 && size <= 10000) {
+      return {
+        basis: "每份",
+        servingSize: customAmount[1],
+        servingUnit: /ml|毫升/i.test(customAmount[2]) ? "ml" : "g",
+      }
+    }
+  }
+
+  if (/每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)(?!\d)/i.test(text)) return { basis: "每份" }
+  return {}
+}
+
+function stripPercentages(s: string) {
+  return s.replace(/\d+(?:\.\d+)?\s*%/g, " ").trim()
+}
+
+function extractEnergy(text: string): { value: string; unit: EnergyUnit } | undefined {
+  const cleaned = stripPercentages(text)
+  if (!cleaned) return undefined
+  const kj = cleaned.match(/(\d+(?:\.\d+)?)\s*(?:千焦|kj)(?![a-z])/i)
+  if (kj && Number(kj[1]) <= 200000) return { value: kj[1], unit: "千焦" }
+  const kcal = cleaned.match(/(\d+(?:\.\d+)?)\s*(?:千卡|大卡|kcal)(?![a-z])/i)
+  if (kcal && Number(kcal[1]) <= 50000) return { value: kcal[1], unit: "千卡" }
+  const bare = cleaned.match(/^[:：]?\s*(\d+(?:\.\d+)?)$/)
+  if (bare && Number(bare[1]) <= 200000) return { value: bare[1], unit: "千焦" }
+  return undefined
+}
+
+function extractMacro(text: string, limit: number): string | undefined {
+  const cleaned = stripPercentages(text)
+  if (!cleaned || /(?:千焦|kj|千卡|大卡|kcal)/i.test(cleaned)) return undefined
+  const measured = cleaned.match(/(\d+(?:\.\d+)?)\s*(毫克|mg|克|g)(?![a-z])/i)
+  if (measured) {
+    const raw = Number(measured[1])
+    if (!Number.isFinite(raw) || raw < 0) return undefined
+    const grams = /毫克|mg/i.test(measured[2]) ? round(raw / 1000, 3) : raw
+    if (grams > limit) return undefined
+    return /毫克|mg/i.test(measured[2]) ? pretty(grams, 3) : measured[1]
+  }
+  const bare = cleaned.match(/^[:：]?\s*(\d+(?:\.\d+)?)$/)
+  if (bare) {
+    const grams = Number(bare[1])
+    if (Number.isFinite(grams) && grams >= 0 && grams <= limit) return bare[1]
+  }
+  return undefined
+}
+
+function isValueToken(line: string) {
+  const trimmed = line.trim()
+  if (!trimmed || /^\d+(?:\.\d+)?\s*%$/.test(trimmed)) return false
+  if (headerNoise.test(trimmed)) return false
+  if (/^[（(]?\s*\d+(?:\.\d+)?\s*(?:克|g|毫升|ml)\s*[)）]?$/i.test(trimmed) && !/^\d/.test(trimmed))
+    return false
+  return /^\d+(?:\.\d+)?\s*(?:千焦|kj|千卡|大卡|kcal|毫克|mg|克|g)?(?:\s*\(\s*\d+(?:\.\d+)?\s*(?:千焦|kj|千卡|大卡|kcal)\s*\))?(?:\s+\d+(?:\.\d+)?\s*%)?$/i.test(
+    trimmed,
+  )
+}
+
+function parseRowOrder(lines: string[]) {
+  const found: Partial<Record<MainField, string>> = {}
+  let energyUnit: EnergyUnit | undefined
+  for (let i = 0; i < lines.length; i++) {
+    const row = classifyRow(lines[i])
+    if (!row || row.kind === "other") continue
+    const candidate =
+      row.rest || (lines[i + 1] && !classifyRow(lines[i + 1]) && isValueToken(lines[i + 1]) ? lines[i + 1] : "")
+    if (!candidate) continue
+    if (row.kind === "energy") {
+      if (found.energy === undefined) {
+        const energy = extractEnergy(candidate)
+        if (energy) {
+          found.energy = energy.value
+          energyUnit = energy.unit
+        }
+      }
+    } else if (found[row.kind] === undefined) {
+      const value = extractMacro(candidate, macroLimits[row.kind])
+      if (value !== undefined) found[row.kind] = value
+    }
+  }
+  return { found, energyUnit }
+}
+
+function parseColumnOrder(lines: string[]) {
+  const found: Partial<Record<MainField, string>> = {}
+  let energyUnit: EnergyUnit | undefined
+
+  const slots: SlotKind[] = []
+  let idx = 0
+  while (idx < lines.length) {
+    const row = classifyRow(lines[idx])
+    if (row && !row.rest) {
+      slots.push(row.kind)
+      idx++
+      continue
+    }
+    if (slots.length >= 2) break
+    slots.length = 0
+    idx++
+  }
+  if (slots.length < 2) return { found, energyUnit }
+
+  const values: string[] = []
+  for (let i = idx; i < lines.length; i++) {
+    const line = lines[i]
+    if (/^nrv\s*%?$/i.test(line)) break
+    if (/^\d+(?:\.\d+)?\s*%$/.test(line)) {
+      if (values.length > 0) break
+      continue
+    }
+    if (headerNoise.test(line)) continue
+    if (isValueToken(line)) {
+      values.push(line)
+      if (values.length === slots.length) break
+    }
+  }
+
+  for (let i = 0; i < Math.min(slots.length, values.length); i++) {
+    const slot = slots[i]
+    const rawVal = values[i]
+    if (slot === "other") continue
+    if (slot === "energy") {
+      const energy = extractEnergy(rawVal)
+      if (energy) {
+        found.energy = energy.value
+        energyUnit = energy.unit
+      }
+    } else {
+      const value = extractMacro(rawVal, macroLimits[slot])
+      if (value !== undefined) found[slot] = value
+    }
+  }
+  return { found, energyUnit }
+}
+
+export function parseNutritionLabel(raw: string): ParsedLabel {
+  const text = raw
+    .slice(0, 4000)
+    .normalize("NFKC")
+    .replace(/(\d)\s*\.\s*(\d)/g, "$1.$2")
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (!lines.length) return { matched: [] }
+
+  const basisInfo = parseBasis(lines, text)
+  const rowRes = parseRowOrder(lines)
+  const colRes = parseColumnOrder(lines)
+  const rowCount = Object.keys(rowRes.found).length
+  const colCount = Object.keys(colRes.found).length
+  const primary = colCount > rowCount ? colRes : rowRes
+  const secondary = colCount > rowCount ? rowRes : colRes
+
+  const merged: Partial<Record<MainField, string>> = { ...secondary.found, ...primary.found }
+  const energyUnit = primary.found.energy !== undefined ? primary.energyUnit : secondary.energyUnit
+
+  const result: ParsedLabel = {
+    ...basisInfo,
+    energy: merged.energy,
+    energyUnit: merged.energy !== undefined ? energyUnit || "千焦" : undefined,
+    protein: merged.protein,
+    fat: merged.fat,
+    carbs: merged.carbs,
+    fiber: merged.fiber,
+    matched: [],
+  }
+
+  if (result.basis) {
+    result.matched.push(
+      result.basis === "每份" && result.servingSize
+        ? `每份(${result.servingSize}${result.servingUnit})`
+        : result.basis,
+    )
+  }
+  if (result.energy !== undefined) result.matched.push(`能量 ${result.energy}${result.energyUnit}`)
+  if (result.protein !== undefined) result.matched.push(`蛋白 ${result.protein}g`)
+  if (result.fat !== undefined) result.matched.push(`脂肪 ${result.fat}g`)
+  if (result.carbs !== undefined) result.matched.push(`碳水 ${result.carbs}g`)
+  if (result.fiber !== undefined) result.matched.push(`纤维 ${result.fiber}g`)
+  return result
+}
+
+export function applyParsedLabel(draft: LabelDraft, parsed: ParsedLabel): LabelDraft {
+  if (!parsed.matched.length) return draft
+  let next = parsed.basis ? switchLabelBasis(draft, parsed.basis) : { ...draft }
+  if (next.basis === "每份") {
+    next = {
+      ...next,
+      servingSize: parsed.servingSize ?? (parsed.basis ? "" : next.servingSize),
+      servingUnit: parsed.servingUnit ?? next.servingUnit,
+    }
+  } else {
+    next = { ...next, servingSize: "" }
+  }
+  const hasNutrients = [parsed.energy, parsed.protein, parsed.fat, parsed.carbs, parsed.fiber].some(
+    (v) => v !== undefined,
+  )
+  if (!hasNutrients) return next
+  return {
+    ...next,
+    energy: parsed.energy ?? "",
+    energyUnit: parsed.energyUnit ?? next.energyUnit,
+    protein: parsed.protein ?? "",
+    fat: parsed.fat ?? "",
+    carbs: parsed.carbs ?? "",
+    fiber: parsed.fiber ?? "",
+  }
+}

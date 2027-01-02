@@ -4,10 +4,12 @@ import { base, entrySchema } from "../lib/model"
 import { calculate, foodSuggestions, parseFood } from "../lib/nutrition"
 import {
   KJ_PER_KCAL,
+  applyParsedLabel,
   buildLabelLog,
   calculateLabel,
   emptyLabelDraft,
   kjToKcal,
+  parseNutritionLabel,
   quickAmountsFor,
   switchLabelBasis,
 } from "../lib/nutrition-label"
@@ -223,4 +225,178 @@ test("rejects missing required fields, bad aliases, and out-of-range totals", ()
     eaten: "45",
   }
   assert.ok(buildLabelLog(missingServingSize, true, "").issue)
+})
+
+test("parses row-order 12-row walnut nutrition table and ignores sub-fats, sugars, minerals and NRV%", () => {
+  const rowText = `
+营养成分表
+项目 每100克 NRV%
+能量 2862千焦 34%
+蛋白质 15.0克 25%
+脂肪 63.4克 106%
+-饱和脂肪 5.5克 28%
+-ω-3多不饱和脂肪酸 6860毫克
+碳水化合物 12.6克 4%
+-糖 3.7克
+膳食纤维 5.9克 24%
+钠 0毫克 0%
+钾 388毫克 19%
+镁 190毫克 63%
+锌 2.96毫克 27%
+`
+  const parsed = parseNutritionLabel(rowText)
+  assert.equal(parsed.basis, "每100克")
+  assert.equal(parsed.energy, "2862")
+  assert.equal(parsed.energyUnit, "千焦")
+  assert.equal(parsed.protein, "15.0")
+  assert.equal(parsed.fat, "63.4")
+  assert.equal(parsed.carbs, "12.6")
+  assert.equal(parsed.fiber, "5.9")
+  assert.equal(parsed.matched.length, 6)
+})
+
+test("parses column-order iOS Live Text dump of 12-row walnut table without shifting indices", () => {
+  const colText = `
+营养成分表
+项目
+能量
+蛋白质
+脂肪
+-饱和脂肪
+-ω-3多不饱和脂肪酸
+碳水化合物
+-糖
+膳食纤维
+钠
+钾
+镁
+锌
+每100克
+2862千焦
+15.0克
+63.4克
+5.5克
+6860毫克
+12.6克
+3.7克
+5.9克
+0毫克
+388毫克
+190毫克
+2.96毫克
+NRV%
+34%
+25%
+106%
+28%
+4%
+24%
+0%
+19%
+63%
+27%
+`
+  const parsed = parseNutritionLabel(colText)
+  assert.equal(parsed.basis, "每100克")
+  assert.equal(parsed.energy, "2862")
+  assert.equal(parsed.energyUnit, "千焦")
+  assert.equal(parsed.protein, "15.0")
+  assert.equal(parsed.fat, "63.4")
+  assert.equal(parsed.carbs, "12.6")
+  assert.equal(parsed.fiber, "5.9")
+})
+
+test("parses basis variants including per-100ml, per-serving with net weight, and arbitrary per-Xg", () => {
+  const drink = parseNutritionLabel("项目 每100毫升 NRV%\n能量 0千焦 0%\n蛋白质 0克 0%\n脂肪 0克 0%\n碳水化合物 0克 0%")
+  assert.equal(drink.basis, "每100毫升")
+  assert.equal(drink.energy, "0")
+  assert.equal(drink.energyUnit, "千焦")
+
+  const servingInline = parseNutritionLabel("营养成分表\n项目 每份(30克) NRV%\n能量 480 kJ 6%\n蛋白质 4.0 g")
+  assert.equal(servingInline.basis, "每份")
+  assert.equal(servingInline.servingSize, "30")
+  assert.equal(servingInline.servingUnit, "g")
+  assert.equal(servingInline.energy, "480")
+
+  const servingMl = parseNutritionLabel("每份 250 ml\n能量 650千焦\n蛋白质 8.2克")
+  assert.equal(servingMl.basis, "每份")
+  assert.equal(servingMl.servingSize, "250")
+  assert.equal(servingMl.servingUnit, "ml")
+
+  const arbitrary = parseNutritionLabel("项目 每40克 NRV%\n能量 680千焦 8%\n碳水化合物 26克 9%")
+  assert.equal(arbitrary.basis, "每份")
+  assert.equal(arbitrary.servingSize, "40")
+  assert.equal(arbitrary.servingUnit, "g")
+
+  const multiline = parseNutritionLabel("项目\n每份\n(35克)\n能量 520千焦\n脂肪 6克")
+  assert.equal(multiline.basis, "每份")
+  assert.equal(multiline.servingSize, "35")
+  assert.equal(multiline.servingUnit, "g")
+
+  const bareServing = parseNutritionLabel("项目 每份 NRV%\n能量 210千卡\n蛋白质 18克")
+  assert.equal(bareServing.basis, "每份")
+  assert.equal(bareServing.servingSize, undefined)
+  assert.equal(bareServing.energy, "210")
+  assert.equal(bareServing.energyUnit, "千卡")
+})
+
+test("handles dual energy units, full-width OCR, sub-nutrient noise, and percentage-only lines", () => {
+  const dual1 = parseNutritionLabel("能量 2862千焦(684千卡) 34%\n蛋白质 15 . 0 克 25%")
+  assert.equal(dual1.energy, "2862")
+  assert.equal(dual1.energyUnit, "千焦")
+  assert.equal(dual1.protein, "15.0")
+
+  const dual2 = parseNutritionLabel("能量 684kcal / 2862kJ\n膳食纤维 500毫克")
+  assert.equal(dual2.energy, "2862")
+  assert.equal(dual2.energyUnit, "千焦")
+  assert.equal(dual2.fiber, "0.5")
+
+  const noisy = parseNutritionLabel(`
+能量　１２３４千焦　１５％
+蛋白质 25%
+饱和脂肪 5.5克
+反式脂肪酸 0克
+单不饱和脂肪 10克
+脂肪 18.2克 30%
+总糖 3.7克
+添加糖 2克
+钠 120毫克
+`)
+  assert.equal(noisy.energy, "1234")
+  assert.equal(noisy.energyUnit, "千焦")
+  assert.equal(noisy.protein, undefined)
+  assert.equal(noisy.fat, "18.2")
+  assert.equal(noisy.carbs, undefined)
+
+  assert.deepEqual(parseNutritionLabel("今天天气不错，中午吃什么").matched, [])
+  assert.deepEqual(parseNutritionLabel("").matched, [])
+})
+
+test("applyParsedLabel preserves typed food name and safely updates basis and eaten defaults", () => {
+  const existing = {
+    ...emptyLabelDraft(),
+    name: "我的坚果罐",
+    eaten: "35",
+  }
+  const sameBasis = applyParsedLabel(
+    existing,
+    parseNutritionLabel("每100克\n能量 2862千焦\n蛋白质 15.0克\n脂肪 63.4克"),
+  )
+  assert.equal(sameBasis.name, "我的坚果罐")
+  assert.equal(sameBasis.eaten, "35")
+  assert.equal(sameBasis.energy, "2862")
+  assert.equal(sameBasis.protein, "15.0")
+  assert.equal(sameBasis.fat, "63.4")
+
+  const switched = applyParsedLabel(
+    sameBasis,
+    parseNutritionLabel("每份(30克)\n能量 480千焦\n蛋白质 4克"),
+  )
+  assert.equal(switched.name, "我的坚果罐")
+  assert.equal(switched.basis, "每份")
+  assert.equal(switched.servingSize, "30")
+  assert.equal(switched.servingUnit, "g")
+  assert.equal(switched.eaten, "1")
+  assert.equal(switched.eatenUnit, "份")
+  assert.equal(switched.fat, "")
 })
