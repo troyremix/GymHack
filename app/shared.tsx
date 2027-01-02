@@ -67,6 +67,9 @@ export type Ctx = JournalState & {
   trainingUndo: { workouts: Workout[]; message: string; revert: () => Promise<boolean> } | null
   swap?: string
   showSwaps: (id: string) => void
+  labelFocus: number
+  openLabelCalculator: () => void
+  clearLabelFocus: () => void
   notice: (t: Toast) => void
   error: string
   setError: (v: string) => void

@@ -85,6 +85,7 @@ import {
   Tick,
   useApp,
 } from "./shared"
+import { NutritionLabelCard } from "./NutritionLabelCard"
 
 function useConsumed() {
   const { todayRows, prefs, date } = useApp()
@@ -211,7 +212,7 @@ function DailyBreakdown({
 }
 
 export function NutritionCard({ detail = false }: { detail?: boolean }) {
-  const { prefs, open, date, today, go } = useApp()
+  const { prefs, open, date, today, go, openLabelCalculator } = useApp()
   const { macros, meals, goals } = useConsumed()
   const remaining = remainingKcal(goals.kcal, macros.kcal)
   const canSuggest =
@@ -247,10 +248,16 @@ export function NutritionCard({ detail = false }: { detail?: boolean }) {
               {setup ? "计算我的营养目标" : "调整营养目标"}
             </button>
           ) : (
-            <button className="text-btn compact-plus" onClick={() => open({ kind: "food" })}>
-              <Plus size={17} />
-              记饮食
-            </button>
+            <div className="card-actions">
+              <button type="button" className="text-btn compact-plus" onClick={openLabelCalculator}>
+                <Calculator size={16} />
+                算热量
+              </button>
+              <button type="button" className="text-btn compact-plus" onClick={() => open({ kind: "food" })}>
+                <Plus size={17} />
+                记饮食
+              </button>
+            </div>
           )
         }
       >
@@ -521,6 +528,7 @@ export function FoodPage() {
       <div className="two-col">
         <div className="stack">
           <NutritionCard detail />
+          <NutritionLabelCard />
           <div className="surface insights">
             <SectionTitle>{date === today ? "今日提示" : "饮食提示"}</SectionTitle>
             {!meals.length ? (

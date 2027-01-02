@@ -332,6 +332,7 @@ export default function GymHack({ account }: { account: string }) {
   const journal = useJournal(account)
   const { entries, sync } = journal
   const [swap, setSwap] = useState("")
+  const [labelFocus, setLabelFocus] = useState(0)
   const [tab, setTab] = useState<Tab>("today")
   const [date, changeDate] = useState("")
   const [today, setToday] = useState("")
@@ -540,6 +541,12 @@ export default function GymHack({ account }: { account: string }) {
       go("plan")
       setSwap(id)
     },
+    labelFocus,
+    openLabelCalculator: () => {
+      go("food")
+      setLabelFocus((n) => n + 1)
+    },
+    clearLabelFocus: () => setLabelFocus(0),
     notice: setToast,
     error,
     setError,
