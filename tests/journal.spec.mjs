@@ -2349,3 +2349,144 @@ test("chain menus support mixed orders, additional picks and incomplete combos",
   await frame(page, info, "food-tea")
   await button(panel, "关闭").click()
 })
+
+test("nutrition label calculator converts kJ, parses pasted tables, logs meals and reuses personal labels", async ({
+  page,
+}, info) => {
+  const external = []
+  const writes = []
+  page.on("request", (r) => {
+    if (!r.url().startsWith(origin)) external.push(r.url())
+    if (r.method() === "POST") writes.push(r.url())
+  })
+
+  // 1. One-tap shortcut from Today's NutritionCard jumps straight to the Food page card and focuses energy.
+  await button(page, "算热量").click()
+  const card = page.locator("#nutrition-label-calculator")
+  await expect(card).toBeVisible()
+  const energy = card.getByRole("textbox", { name: "包装能量", exact: true })
+  await expect(energy).toBeFocused()
+  await frame(page, info, "food-label-empty")
+
+  // 2. Quick kJ -> kcal lookup works immediately without entering name or eaten amount, and clears cleanly.
+  await energy.fill("2862")
+  await expect(card.locator(".label-energy-readout")).toContainText("≈ 684 大卡")
+  await expect(card.locator(".label-energy-readout")).toContainText("每 100 克")
+  expect(writes).toEqual([])
+  await button(card, "清空").click()
+  await expect(energy).toHaveValue("")
+
+  // 3. Column-order 12-row iOS Live Text paste fills all 5 main nutrients and ignores sub-fats/sugars/NRV%.
+  const paste = card.getByRole("textbox", { name: "扫描或粘贴成分表", exact: true })
+  await paste.fill(
+    [
+      "营养成分表",
+      "项目",
+      "能量",
+      "蛋白质",
+      "脂肪",
+      "-饱和脂肪",
+      "-ω-3多不饱和脂肪酸",
+      "碳水化合物",
+      "-糖",
+      "膳食纤维",
+      "钠",
+      "钾",
+      "镁",
+      "锌",
+      "每100克",
+      "2862千焦",
+      "15.0克",
+      "63.4克",
+      "5.5克",
+      "6860毫克",
+      "12.6克",
+      "3.7克",
+      "5.9克",
+      "0毫克",
+      "388毫克",
+      "190毫克",
+      "2.96毫克",
+      "NRV%",
+      "34%",
+      "25%",
+      "106%",
+      "28%",
+      "4%",
+      "24%",
+      "0%",
+      "19%",
+      "63%",
+      "27%",
+    ].join("\n"),
+  )
+  await expect(card.locator(".label-parse-note.ok")).toContainText("已识别")
+  await expect(energy).toHaveValue("2862")
+  await expect(card.getByLabel("蛋白质", { exact: true })).toHaveValue("15.0")
+  await expect(card.getByLabel("脂肪", { exact: true })).toHaveValue("63.4")
+  await expect(card.getByLabel("碳水化合物", { exact: true })).toHaveValue("12.6")
+  await expect(card.getByLabel("膳食纤维", { exact: true })).toHaveValue("5.9")
+
+  // 4. Enter food name, eaten 30g, alias, verify scaled preview & daily impact, and save.
+  await card.getByLabel("食物名称", { exact: true }).fill("原味核桃仁")
+  await button(card, "30g").click()
+  await card.getByLabel("标签别名", { exact: true }).fill("罐装核桃")
+  await expect(card.locator(".label-preview")).toContainText("本次 30g · 205 大卡")
+  await expect(card.locator(".label-preview")).toContainText("蛋白质 4.5 g")
+  await expect(card.locator(".label-preview")).toContainText("脂肪 19 g · 碳水 3.8 g · 纤维 1.8 g")
+  await frame(page, info, "food-label-filled")
+
+  await button(card, "记入今日饮食").click()
+  await expect(page.locator(".toast")).toContainText("已记录 205 千卡")
+  await expect(page.locator(".meal-entry")).toContainText("原味核桃仁")
+  await expect(page.locator(".meal-entry")).toContainText("205 千卡")
+  await expect(energy).toHaveValue("")
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+  expect(external).toEqual([])
+
+  // 5. Reload and verify personal label recalls 30g for bare name (never 100g) and scales 100g back to 684 kcal.
+  await page.reload()
+  await expect(page.getByText("已同步", { exact: true })).toBeAttached()
+  await openTab(page, "饮食")
+  await button(page, "记饮食").click()
+  const panel = dialog(page)
+  const text = panel.getByRole("textbox").first()
+  await text.fill("原味核桃仁")
+  await expect(panel.getByLabel("原味核桃仁克数")).toHaveValue("30")
+  await expect(panel.locator(".sum-line")).toContainText("205 千卡")
+  await text.fill("罐装核桃 100克")
+  await expect(panel.getByLabel("原味核桃仁克数")).toHaveValue("100")
+  await expect(panel.locator(".sum-line")).toContainText("684 千卡")
+  await expect(panel.locator(".sum-line")).toContainText("蛋白质 15 g")
+  await expect(panel.locator(".sum-line")).toContainText("纤维 5.9 g")
+  await button(panel, "关闭").click()
+
+  // 6. Zero-kcal packaged drink saves cleanly and can be undone.
+  await button(card, "每100毫升").click()
+  await energy.fill("0")
+  await card.getByLabel("食物名称", { exact: true }).fill("无糖乌龙茶")
+  await card.getByLabel("本次实吃", { exact: true }).fill("500")
+  await button(card, "记入今日饮食").click()
+  await expect(page.locator(".meal-entry").filter({ hasText: "无糖乌龙茶" })).toContainText("0 千卡")
+  await page.locator(".toast").getByRole("button", { name: "撤销", exact: true }).click()
+  await expect(page.locator(".meal-entry").filter({ hasText: "无糖乌龙茶" })).toHaveCount(0)
+
+  // 7. Per-serving packaged catalog food (燕麦 30g) honors 1份 / 半份 in quick entry.
+  await button(card, "每份").click()
+  await card.getByLabel("每份净含量（选填）", { exact: true }).fill("30")
+  await energy.fill("480")
+  await card.getByLabel("蛋白质", { exact: true }).fill("4")
+  await card.getByLabel("脂肪", { exact: true }).fill("2")
+  await card.getByLabel("碳水化合物", { exact: true }).fill("19")
+  await card.getByLabel("膳食纤维", { exact: true }).fill("3")
+  await card.getByLabel("食物名称", { exact: true }).fill("燕麦")
+  await button(card, "记入今日饮食").click()
+  await expect(page.locator(".meal-entry").filter({ hasText: "燕麦" })).toContainText("115 千卡")
+
+  await button(page, "记饮食").click()
+  await text.fill("半份燕麦")
+  await expect(panel.getByLabel("燕麦克数")).toHaveValue("15")
+  await expect(panel.locator(".sum-line")).toContainText("57 千卡")
+  await button(panel, "关闭").click()
+  expect(external).toEqual([])
+})
