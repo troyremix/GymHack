@@ -171,3 +171,42 @@ test("alias validation is bounded and the journal still accepts legacy entries",
   const excluded = { ...legacy, name: "蛋白质补充", custom: true, aliases: ["补剂"] }
   assert.ok(!foodSuggestions("", [excluded]).some((s) => s.food.name === excluded.name))
 })
+test("per-serving packaged labels override built-in catalog serving size without affecting chain menus", () => {
+  const oats = {
+    name: "燕麦",
+    portion: "1份 · 约30g",
+    kcal: 114,
+    protein: 4,
+    fat: 2,
+    carbs: 19,
+    fiber: 3,
+    custom: true,
+  }
+  assert.equal(one("燕麦", [oats]).g, 30)
+  assert.equal(food("燕麦", [oats]).kcal, 114)
+  assert.equal(one("燕麦 1份", [oats]).g, 30)
+  assert.equal(food("燕麦 1份", [oats]).kcal, 114)
+  assert.equal(one("半份燕麦", [oats]).g, 15)
+  assert.equal(food("半份燕麦", [oats]).kcal, 57)
+  assert.equal(food("45克燕麦", [oats]).kcal, 171)
+
+  const milk = {
+    name: "全脂牛奶",
+    portion: "1份 · 约200ml",
+    kcal: 130,
+    protein: 6.4,
+    fiber: 0,
+    custom: true,
+  }
+  assert.equal(one("全脂牛奶 1份", [milk]).g, 200)
+  assert.equal(food("全脂牛奶 1份", [milk]).kcal, 130)
+
+  const latte = {
+    ...food("一杯瑞幸生椰拿铁"),
+    kcal: 218,
+    estimated: false,
+    custom: true,
+  }
+  assert.equal(one("瑞幸生椰拿铁 1杯", [latte]).g, 473)
+  assert.equal(food("瑞幸生椰拿铁 1杯", [latte]).kcal, 218)
+})

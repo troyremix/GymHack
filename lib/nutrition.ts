@@ -225,9 +225,14 @@ export function estimatedServing(item: FoodItem, phrase?: string): Serving {
 }
 function standardServing(food: CatalogFood, saved?: Serving) {
   if (!saved) return food
-  if (food.id !== 9200000 && saved.food.measure === food.measure)
-    return { ...saved.food, unit: food.unit, grams: food.grams, menu: food.menu, pieces: food.pieces }
   const label = saved.original?.portion.match(/^(\d+(?:\.\d+)?)\s*([大小]?)([\u4e00-\u9fff]) · 约/)
+  if (food.id !== 9200000 && saved.food.measure === food.measure) {
+    if (!food.menu && label && label[3] === "份" && Number(label[1])) {
+      const multiplier = label[2] === "大" ? 1.5 : label[2] === "小" ? 0.7 : 1
+      return { ...saved.food, unit: "份", grams: saved.g / (Number(label[1]) * multiplier) }
+    }
+    return { ...saved.food, unit: food.unit, grams: food.grams, menu: food.menu, pieces: food.pieces }
+  }
   if (!label || !Number(label[1])) return saved.food
   const multiplier = label[2] === "大" ? 1.5 : label[2] === "小" ? 0.7 : 1
   return { ...saved.food, unit: label[3], grams: saved.g / (Number(label[1]) * multiplier) }
