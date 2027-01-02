@@ -108,7 +108,7 @@ export function calculateLabel(draft: LabelDraft): LabelCalculation {
       : draft.basis === "每100毫升"
         ? "每 100 毫升"
         : hasServingSize
-          ? `每份（${pretty(servingSize)}${draft.servingUnit}）`
+          ? `每份（${pretty(servingSize, 2)}${draft.servingUnit}）`
           : "每份"
 
   const energy = nonNegative(draft.energy)
@@ -142,15 +142,15 @@ export function calculateLabel(draft: LabelDraft): LabelCalculation {
   let portion: string
   if (draft.basis === "每100克") {
     factor = eaten / 100
-    portion = pretty(eaten) + "g"
+    portion = pretty(eaten, 2) + "g"
   } else if (draft.basis === "每100毫升") {
     factor = eaten / 100
-    portion = pretty(eaten) + "ml"
+    portion = pretty(eaten, 2) + "ml"
   } else if (draft.eatenUnit === "份") {
     factor = eaten
     portion = hasServingSize
-      ? `${pretty(eaten)}份 · 约${pretty(round(eaten * servingSize, 1))}${draft.servingUnit}`
-      : pretty(eaten) + "份"
+      ? `${pretty(eaten, 2)}份 · 约${pretty(eaten * servingSize, 4)}${draft.servingUnit}`
+      : pretty(eaten, 2) + "份"
   } else {
     if (!hasServingSize) {
       return {
@@ -161,23 +161,19 @@ export function calculateLabel(draft: LabelDraft): LabelCalculation {
       }
     }
     factor = eaten / servingSize
-    portion = pretty(eaten) + draft.servingUnit
+    portion = pretty(eaten, 2) + draft.servingUnit
   }
 
-  const baseProtein = round(protein ?? 0, 1)
-  const baseFiber = round(fiber ?? 0, 1)
-  const baseCarbs = carbs === undefined ? undefined : round(carbs, 1)
-  const baseFat = fat === undefined ? undefined : round(fat, 1)
-  const scale = (v: number) => (factor === 1 ? v : round(v * factor, 2))
+  const scale = (v: number) => round(v * factor, 2)
 
   const eatenItem: FoodItem = {
     name: draft.name.trim(),
     portion,
     kcal: scale(basisKcal),
-    protein: scale(baseProtein),
-    fiber: scale(baseFiber),
-    carbs: baseCarbs === undefined ? undefined : scale(baseCarbs),
-    fat: baseFat === undefined ? undefined : scale(baseFat),
+    protein: scale(protein ?? 0),
+    fiber: scale(fiber ?? 0),
+    carbs: carbs === undefined ? undefined : scale(carbs),
+    fat: fat === undefined ? undefined : scale(fat),
   }
 
   const rangeIssue = invalidRange(eatenItem)
@@ -201,11 +197,15 @@ export function buildLabelLog(
     if (aliasErr) return { issue: aliasErr }
   }
   const aliases = remember ? foodAliases(aliasText) : []
-  const item = foodForLog(
-    calc.eatenItem,
-    remember ? calc.eatenItem : undefined,
-    aliases.length ? aliases : undefined,
-  )
+  // A weighed portion does not tell us what “1份” means. Keep the
+  // package reference separate from the amount actually logged.
+  let label = remember ? calc.eatenItem : undefined
+  if (remember && draft.basis === "每份" && Number(draft.servingSize) > 0) {
+    const full = calculateLabel({ ...draft, eaten: "1", eatenUnit: "份" })
+    if (!full.eatenItem) return { issue: full.issue }
+    label = full.eatenItem
+  }
+  const item = foodForLog(calc.eatenItem, label, aliases.length ? aliases : undefined)
   return { item }
 }
 
@@ -250,7 +250,7 @@ const headerNoise =
   /^(?:营养成分表|营养信息|nutrition\s*facts?|项目|营养素|每\s*100|每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)|每\s*\d|nrv\s*%?|营养素参考值)/i
 
 const unitHintPrefix =
-  /^\s*[（(]\s*(?:千焦|kj|千卡|大卡|kcal|克|g|毫克|mg|微克|μg|ug|iu)(?:\s*\/\s*(?:100\s*(?:克|g|毫升|ml)|份))?\s*[)）]\s*/i
+  /^\s*[（(]\s*(千焦|kj|千卡|大卡|kcal|克|g|毫克|mg|微克|μg|ug|iu)(?:\s*\/\s*(?:100\s*(?:克|g|毫升|ml)|份))?\s*[)）]\s*/i
 
 function cleanLead(line: string) {
   return line
@@ -259,20 +259,20 @@ function cleanLead(line: string) {
     .trim()
 }
 
-function stripUnitHint(rest: string) {
-  return rest.replace(unitHintPrefix, "").trim()
-}
-
-function classifyRow(line: string): { kind: SlotKind; rest: string } | null {
+function classifyRow(line: string): { kind: SlotKind; rest: string; hint?: string } | null {
   const cleaned = cleanLead(line)
   if (!cleaned || headerNoise.test(cleaned)) return null
   if (subNutrientPattern.test(cleaned)) {
-    const rest = stripUnitHint(cleaned.replace(subNutrientPattern, "").trim())
+    const rest = cleaned.replace(subNutrientPattern, "").replace(unitHintPrefix, "").trim()
     return { kind: "other", rest }
   }
   for (const [kind, pattern] of mainPatterns) {
     const match = cleaned.match(pattern)
-    if (match) return { kind, rest: stripUnitHint(cleaned.slice(match[0].length).trim()) }
+    if (match) {
+      const value = cleaned.slice(match[0].length).trim()
+      const hint = value.match(unitHintPrefix)
+      return { kind, rest: hint ? value.slice(hint[0].length) : value, hint: hint?.[1] }
+    }
   }
   return null
 }
@@ -413,8 +413,7 @@ function splitInlineSegments(lines: string[]) {
       .split(marker)
       .map((p) => p.trim())
       .filter(Boolean)
-    if (parts.length > 1) out.push(...parts)
-    else out.push(line)
+    out.push(...parts)
   }
   return out
 }
@@ -426,12 +425,16 @@ function parseRowOrder(lines: string[]) {
   for (let i = 0; i < expanded.length; i++) {
     const row = classifyRow(expanded[i])
     if (!row || row.kind === "other") continue
-    const candidate =
+    const raw =
       row.rest ||
       (expanded[i + 1] && !classifyRow(expanded[i + 1]) && isValueToken(expanded[i + 1])
         ? expanded[i + 1]
         : "")
-    if (!candidate || placeholderToken.test(candidate)) continue
+    if (!raw || placeholderToken.test(raw)) continue
+    const bare = stripPercentages(raw)
+    // Only supply a heading unit when the value itself has none.
+    const candidate = row.hint && /^:?\s*\d+(?:\.\d+)?$/.test(bare) ? bare + row.hint : raw
+    if (/^:?\s*[-−]|[\d.],\d/.test(candidate)) continue
     if (row.kind === "energy") {
       if (found.energy === undefined) {
         const energy = extractEnergy(candidate)
@@ -448,68 +451,49 @@ function parseRowOrder(lines: string[]) {
   return { found, energyUnit }
 }
 
-function parseColumnOrder(lines: string[]) {
-  const found: Partial<Record<MainField, string>> = {}
-  let energyUnit: EnergyUnit | undefined
-
-  const slots: SlotKind[] = []
+// Live Text may copy a run of nutrient names followed by a separate
+// column of values. Reassemble it once, so a placeholder cannot be filled
+// by treating the first value as a continuation of the last heading.
+function alignColumnRows(lines: string[]) {
+  const headings: string[] = []
   let idx = 0
-  while (idx < lines.length) {
+  for (; idx < lines.length; idx++) {
     const row = classifyRow(lines[idx])
-    if (row && !row.rest) {
-      slots.push(row.kind)
-      idx++
-      continue
-    }
-    if (slots.length >= 2) break
-    slots.length = 0
-    idx++
+    if (row && !row.rest) headings.push(lines[idx])
+    else if (headings.length >= 2) break
+    else headings.length = 0
   }
-  if (slots.length < 2) return { found, energyUnit }
+  if (headings.length < 2) return lines
 
   const values: string[] = []
-  for (let i = idx; i < lines.length; i++) {
-    const line = lines[i]
-    if (/^nrv\s*%?$/i.test(line)) break
-    if (/^\d+(?:\.\d+)?\s*%$/.test(line)) {
+  for (const line of lines.slice(idx)) {
+    if (/^nrv\s*%?$/i.test(line) || /^\d+(?:\.\d+)?\s*%$/.test(line)) {
       if (values.length > 0) break
       continue
     }
     if (headerNoise.test(line)) continue
-    if (isValueToken(line)) {
-      values.push(line)
-      if (values.length === slots.length) break
-    }
+    if (!isValueToken(line)) break
+    values.push(line)
   }
 
-  // Guard against shifted alignment when the first slot is energy but the
-  // first collected value carries a mass unit (e.g., energy value was missed).
-  if (slots[0] === "energy" && values[0] && /(?:微克|μg|ug|毫克|mg|克|g)(?![a-z])/i.test(values[0])) {
-    return { found, energyUnit }
+  const firstIsEnergy = classifyRow(headings[0])?.kind === "energy"
+  const startsWithMass = /(?:微克|μg|ug|毫克|mg|克|g)(?![a-z])/i.test(values[0] ?? "")
+  const before = lines.slice(0, idx - headings.length)
+  const after = lines.slice(idx)
+  if (values.length !== headings.length || (firstIsEnergy && startsWithMass)) {
+    // A dropped value leaves the alignment ambiguous. Keep only a clearly
+    // identified energy value and any independent, fully labelled rows.
+    const energy = firstIsEnergy && values[0] && /(?:千焦|kj|千卡|大卡|kcal)/i.test(values[0])
+    return [...before, ...(energy ? [headings[0] + " " + values[0]] : []), ...after]
   }
-
-  for (let i = 0; i < Math.min(slots.length, values.length); i++) {
-    const slot = slots[i]
-    const rawVal = values[i]
-    if (slot === "other" || placeholderToken.test(rawVal)) continue
-    if (slot === "energy") {
-      const energy = extractEnergy(rawVal)
-      if (energy) {
-        found.energy = energy.value
-        energyUnit = energy.unit
-      }
-    } else {
-      const value = extractMacro(rawVal, macroLimits[slot])
-      if (value !== undefined) found[slot] = value
-    }
-  }
-  return { found, energyUnit }
+  return [...before, ...headings.map((name, i) => name + " " + values[i]), ...after]
 }
 
 export function parseNutritionLabel(raw: string): ParsedLabel {
   const text = raw
     .slice(0, 4000)
     .normalize("NFKC")
+    .replace(/(\d),(?=\d{3}(?:\D|$))/g, "$1")
     .replace(/(\d)\s*\.\s*(\d)/g, "$1.$2")
   const lines = text
     .split(/\r?\n/)
@@ -518,15 +502,7 @@ export function parseNutritionLabel(raw: string): ParsedLabel {
   if (!lines.length) return { matched: [] }
 
   const basisInfo = parseBasis(lines, text)
-  const rowRes = parseRowOrder(lines)
-  const colRes = parseColumnOrder(lines)
-  const rowCount = Object.keys(rowRes.found).length
-  const colCount = Object.keys(colRes.found).length
-  const primary = colCount > rowCount ? colRes : rowRes
-  const secondary = colCount > rowCount ? rowRes : colRes
-
-  const merged: Partial<Record<MainField, string>> = { ...secondary.found, ...primary.found }
-  const energyUnit = primary.found.energy !== undefined ? primary.energyUnit : secondary.energyUnit
+  const { found: merged, energyUnit } = parseRowOrder(alignColumnRows(lines))
 
   const result: ParsedLabel = {
     ...basisInfo,
@@ -573,10 +549,8 @@ export function applyParsedLabel(draft: LabelDraft, parsed: ParsedLabel): LabelD
   } else {
     next = { ...next, servingSize: "" }
   }
-  const hasNutrients = [parsed.energy, parsed.protein, parsed.fat, parsed.carbs, parsed.fiber].some(
-    (v) => v !== undefined,
-  )
-  if (!hasNutrients) return next
+  // A new table with only a recognizable basis must not apply the
+  // previous package's nutrients to a different serving size.
   return {
     ...next,
     energy: parsed.energy ?? "",

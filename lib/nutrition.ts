@@ -206,7 +206,8 @@ export function serving(food: CatalogFood, amount?: RegExpMatchArray): Serving {
   return measuredServing(food, amount ? quantityNumber(amount[1]) : 1, amount?.[2]?.toLowerCase() || "")
 }
 function measuredServing(food: CatalogFood, qty: number, unit: string): Serving {
-  const grams = round(gramsFor(food, qty, unit))
+  const precision = food.custom && !food.estimated ? 2 : 1
+  const grams = round(gramsFor(food, qty, unit), precision)
   const unitLabel = unit || qty < 15 ? pretty(qty, 2) + (unit || food.unit) : ""
   return {
     food,
@@ -254,7 +255,7 @@ export function servingUnit(food: CatalogFood) {
 }
 export function calculate(item: Serving): FoodItem {
   const { g, food, unitLabel, guessed } = item
-  const size = pretty(g) + servingUnit(food)
+  const size = pretty(g, food.custom && !food.estimated ? 2 : 1) + servingUnit(food)
   if (item.original && item.g === item.food.grams) {
     const { name, portion, kcal, protein, fiber, carbs, fat, estimated, custom } = item.original
     return { name, portion, kcal, protein, fiber, carbs, fat, estimated, custom }
@@ -343,8 +344,11 @@ function personalized(food: CatalogFood, known?: FamiliarFood, portion?: RegExpM
   const saved = known?.label && recall(known.label)
   const source = standardServing(food, saved)
   if (!portion && !food.explicitSize) {
-    if (known?.common) {
-      const usual = recall(known.common)
+    // Bare names keep the amount eaten even when the package label
+    // describes one full serving. Explicit quantities use the label.
+    const preferred = known?.common ?? known?.labelIntake
+    if (preferred) {
+      const usual = recall(preferred)
       // Older manual logs can say "2个" without the weight. Use the
       // catalog's own count unit only, never a generic mass for a bowl.
       if (
@@ -360,14 +364,14 @@ function personalized(food: CatalogFood, known?: FamiliarFood, portion?: RegExpM
       ) {
         // A portion supplies only the quantity. A later label can supersede
         // the old macros without overwriting the portion or past records.
-        const label = known.common.portion.split("·")
+        const label = preferred.portion.split("·")
         if (source.id === 9200000 && !saved) return { ...usual, memory: "常用份量" }
         return {
           food: source,
           g: usual.g,
           guessed: label.length > 1,
           unitLabel: label.length > 1 ? label[0].trim() : "",
-          memory: "常用份量",
+          memory: known?.common ? "常用份量" : "个人标签",
         }
       }
     }

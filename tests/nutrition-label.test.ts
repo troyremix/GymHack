@@ -202,6 +202,59 @@ test("supports per-serving basis with and without net weight and switches basis 
   assert.equal(calcByGrams.eatenItem?.protein, 6)
 })
 
+test("remembering a partial serving keeps both the actual intake and the package serving size", () => {
+  for (const [name, unit, size] of [
+    ["燕麦", "g", 30],
+    ["手作坚果仁", "g", 30],
+    ["全脂牛奶", "ml", 250],
+  ] as const) {
+    const draft = {
+      ...switchLabelBasis(emptyLabelDraft(), "每份"),
+      name,
+      servingSize: String(size),
+      servingUnit: unit,
+      energy: "120",
+      energyUnit: "千卡" as const,
+      protein: "6",
+    }
+    for (const eatenUnit of [unit, "份"] as const) {
+      const eaten = eatenUnit === "份" ? "0.25" : String(size / 4)
+      const log = buildLabelLog({ ...draft, eaten, eatenUnit }, true, "今日加餐品")
+      const entry = entrySchema.parse({ ...base("2027-01-02"), kind: "food", meal: "加餐", ...log.item })
+      assert.ok(entry.kind === "food")
+      assert.equal(entry.kcal, 30)
+      assert.equal(entry.portion, (eatenUnit === "份" ? "0.25份 · 约" : "") + size / 4 + unit)
+      const history = [entry]
+      assert.equal(foodSuggestions("", history)[0].g, size / 4)
+      for (const [input, fraction] of [
+        [name, 0.25],
+        ["今日加餐品 1份", 1],
+        ["半份" + name, 0.5],
+      ] as const) {
+        const serving = parseFood(input, history).items[0]
+        assert.equal(serving.g, size * fraction, input)
+        assert.equal(calculate(serving).kcal, 120 * fraction)
+        assert.equal(calculate(serving).protein, 6 * fraction)
+      }
+    }
+  }
+})
+
+test("quarter servings without net weight remain quarters on explicit recall", () => {
+  const draft = {
+    ...switchLabelBasis(emptyLabelDraft(), "每份"),
+    name: "自制能量棒",
+    energy: "200",
+    energyUnit: "千卡" as const,
+    eaten: "0.25",
+  }
+  const log = buildLabelLog(draft, true, "")
+  assert.ok(log.item)
+  const serving = calculate(parseFood("自制能量棒 0.25份", [log.item]).items[0])
+  assert.equal(serving.portion, "0.25份")
+  assert.equal(serving.kcal, 50)
+})
+
 test("rejects missing required fields, bad aliases, and out-of-range totals", () => {
   const baseValid = {
     ...emptyLabelDraft(),
@@ -411,6 +464,10 @@ test("applyParsedLabel preserves typed food name and safely updates basis and ea
   assert.equal(bareServing.servingSize, "")
   assert.equal(bareServing.eatenUnit, "份")
   assert.equal(bareServing.eaten, "1")
+  const incomplete = applyParsedLabel(bareServing, parseNutritionLabel("每份(200毫升)\n能量\n蛋白质\n8克"))
+  assert.equal(incomplete.energy, "")
+  assert.equal(incomplete.protein, "")
+  assert.equal(calculateLabel(incomplete).eatenItem, undefined)
 })
 
 test("column-order parser handles slash dual energy, dashes, microgram rows, unit hints and 其中 prefixes without shifting", () => {
@@ -470,6 +527,36 @@ NRV%
   assert.equal(missingEnergyVal.energy, undefined)
   assert.notEqual(missingEnergyVal.protein, "63.4")
   assert.notEqual(missingEnergyVal.fat, "5.5")
+})
+
+test("respects units printed beside nutrient names and all digits of grouped numbers", () => {
+  for (const text of [
+    "每100克\n能量（千卡） 420 21%\n蛋白质（毫克）1,500\n脂肪(g) 8",
+    "热量(kcal/100g)\n蛋白质(mg)\n脂肪(g)\n420\n1500\n8",
+  ]) {
+    const parsed = parseNutritionLabel(text)
+    assert.equal(parsed.energyUnit, "千卡")
+    assert.equal(parsed.energy, "420")
+    assert.equal(parsed.protein, "1.5")
+    assert.equal(parsed.fat, "8")
+    const draft = applyParsedLabel(emptyLabelDraft(), parsed)
+    assert.equal(calculateLabel({ ...draft, eaten: "50" }).eatenItem?.kcal, 210)
+  }
+  assert.equal(parseNutritionLabel("每100克 能量 1,560千焦").energy, "1560")
+  assert.equal(parseNutritionLabel("能量(kJ) 240千卡").energyUnit, "千卡")
+  assert.equal(parseNutritionLabel("能量 1,5千焦").energy, undefined)
+})
+
+test("never fills a missing nutrient from a different row in a column paste", () => {
+  const missing = parseNutritionLabel("每100克\n能量\n蛋白质\n脂肪\n碳水化合物\n钠\n1200kJ\n8克\n18克\n400mg")
+  assert.equal(missing.energy, "1200")
+  assert.equal(missing.protein, undefined)
+  assert.equal(missing.fat, undefined)
+  assert.equal(missing.carbs, undefined)
+  const dash = parseNutritionLabel("每100克\n能量\n蛋白质\n脂肪\n1200\n8\n—")
+  assert.equal(dash.energy, "1200")
+  assert.equal(dash.protein, "8")
+  assert.equal(dash.fat, undefined)
 })
 
 test("dual-column nutrition tables pick the earliest basis header matching the first value column", () => {

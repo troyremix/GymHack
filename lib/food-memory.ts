@@ -7,6 +7,7 @@ export type FamiliarFood = {
   catalog?: CatalogFood
   latest: LoggedFood
   label?: FoodItem
+  labelIntake?: FoodItem
   aliases?: string[]
   common?: FoodItem
   count: number
@@ -33,7 +34,14 @@ export function indexFoods(history: LoggedFood[], resolve: Resolve) {
   for (const entry of history) {
     if (!entry.name.trim() || entry.name === "蛋白质补充") continue
     const saved = entry.labelBasis || entry
-    if (saved.custom && saved.name !== "蛋白质补充") bucket(saved).label ??= saved
+    if (saved.custom && saved.name !== "蛋白质补充") {
+      const target = bucket(saved)
+      if (!target.label) {
+        target.label = saved
+        if (entry.labelBasis && saved.name === entry.name && saved.portion.startsWith("1份 · 约"))
+          target.labelIntake = entry
+      }
+    }
     const food = bucket(entry)
     if (!food.count) food.latest = entry
     if (entry.aliases && !food.aliases) {
