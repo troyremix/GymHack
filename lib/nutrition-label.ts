@@ -240,78 +240,114 @@ const mainPatterns: [MainField, RegExp][] = [
   ["protein", /^(?:蛋白质|蛋白|protein)(?=$|[\s:：/／(（\d])/i],
   ["fat", /^(?:总?脂肪|total\s*fat|fat)(?=$|[\s:：/／(（\d])/i],
   ["carbs", /^(?:总?碳水化合物|碳水|carbohydrates?|carbs?)(?=$|[\s:：/／(（\d])/i],
-  ["fiber", /^(?:总?膳食纤维|可溶性膳食纤维|不可溶性膳食纤维|纤维素?|dietary\s*fiber|fiber)(?=$|[\s:：/／(（\d])/i],
+  [
+    "fiber",
+    /^(?:总?膳食纤维|可溶性膳食纤维|不可溶性膳食纤维|纤维素?|dietary\s*fiber|fiber)(?=$|[\s:：/／(（\d])/i,
+  ],
 ]
 
-const headerNoise = /^(?:营养成分表|营养信息|nutrition\s*facts?|项目|营养素|每\s*100|每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)|每\s*\d|nrv\s*%?|营养素参考值)/i
+const headerNoise =
+  /^(?:营养成分表|营养信息|nutrition\s*facts?|项目|营养素|每\s*100|每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)|每\s*\d|nrv\s*%?|营养素参考值)/i
+
+const unitHintPrefix =
+  /^\s*[（(]\s*(?:千焦|kj|千卡|大卡|kcal|克|g|毫克|mg|微克|μg|ug|iu)(?:\s*\/\s*(?:100\s*(?:克|g|毫升|ml)|份))?\s*[)）]\s*/i
 
 function cleanLead(line: string) {
-  return line.replace(/^[\s\-—–·•▪*]+/, "").trim()
+  return line
+    .replace(/^[\s\-—–·•▪*]+/, "")
+    .replace(/^其中\s*[:：\s\-—–·•▪*]*/, "")
+    .trim()
+}
+
+function stripUnitHint(rest: string) {
+  return rest.replace(unitHintPrefix, "").trim()
 }
 
 function classifyRow(line: string): { kind: SlotKind; rest: string } | null {
   const cleaned = cleanLead(line)
   if (!cleaned || headerNoise.test(cleaned)) return null
   if (subNutrientPattern.test(cleaned)) {
-    const rest = cleaned.replace(subNutrientPattern, "").trim()
+    const rest = stripUnitHint(cleaned.replace(subNutrientPattern, "").trim())
     return { kind: "other", rest }
   }
   for (const [kind, pattern] of mainPatterns) {
     const match = cleaned.match(pattern)
-    if (match) return { kind, rest: cleaned.slice(match[0].length).trim() }
+    if (match) return { kind, rest: stripUnitHint(cleaned.slice(match[0].length).trim()) }
   }
   return null
 }
 
-function parseBasis(lines: string[], text: string): Pick<ParsedLabel, "basis" | "servingSize" | "servingUnit"> {
-  if (/(?:每|\/)\s*100\s*(?:克|g)(?![a-z])/i.test(text)) return { basis: "每100克" }
-  if (/(?:每|\/)\s*100\s*(?:毫升|ml)(?![a-z])/i.test(text)) return { basis: "每100毫升" }
+function parseBasis(
+  lines: string[],
+  text: string,
+): Pick<ParsedLabel, "basis" | "servingSize" | "servingUnit"> {
+  type Candidate = Pick<ParsedLabel, "basis" | "servingSize" | "servingUnit"> & { index: number }
+  const candidates: Candidate[] = []
+
+  const per100g = text.match(/(?:每|\/)\s*100\s*(?:克|g)(?![a-z])/i)
+  if (per100g?.index !== undefined) candidates.push({ basis: "每100克", index: per100g.index })
+
+  const per100ml = text.match(/(?:每|\/)\s*100\s*(?:毫升|ml)(?![a-z])/i)
+  if (per100ml?.index !== undefined) candidates.push({ basis: "每100毫升", index: per100ml.index })
 
   const servingInline = text.match(
     /每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)\s*[（(]?\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)(?![a-z])\s*[)）]?/i,
   )
-  if (servingInline) {
+  if (servingInline?.index !== undefined) {
     const size = Number(servingInline[1])
     if (size > 0 && size <= 10000) {
-      return {
+      candidates.push({
         basis: "每份",
         servingSize: servingInline[1],
         servingUnit: /ml|毫升/i.test(servingInline[2]) ? "ml" : "g",
-      }
+        index: servingInline.index,
+      })
     }
   }
 
   for (let i = 0; i < lines.length; i++) {
     if (/^每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)$/i.test(lines[i])) {
+      const idx = text.indexOf(lines[i])
       const next = lines[i + 1]?.match(/^[（(]?\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)\s*[)）]?$/i)
       if (next) {
         const size = Number(next[1])
         if (size > 0 && size <= 10000) {
-          return {
+          candidates.push({
             basis: "每份",
             servingSize: next[1],
             servingUnit: /ml|毫升/i.test(next[2]) ? "ml" : "g",
-          }
+            index: idx >= 0 ? idx : text.length,
+          })
+          break
         }
       }
-      return { basis: "每份" }
+      candidates.push({ basis: "每份", index: idx >= 0 ? idx : text.length })
+      break
     }
   }
 
   const customAmount = text.match(/每\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)(?![a-z])/i)
-  if (customAmount) {
+  if (customAmount?.index !== undefined) {
     const size = Number(customAmount[1])
-    if (size > 0 && size <= 10000) {
-      return {
+    if (size > 0 && size <= 10000 && size !== 100) {
+      candidates.push({
         basis: "每份",
         servingSize: customAmount[1],
         servingUnit: /ml|毫升/i.test(customAmount[2]) ? "ml" : "g",
-      }
+        index: customAmount.index,
+      })
     }
   }
 
-  if (/每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)(?!\d)/i.test(text)) return { basis: "每份" }
-  return {}
+  const bareServing = text.match(/每\s*(?:份|袋|包|瓶|罐|盒|支|根|块|个|片|杯)(?!\d)/i)
+  if (bareServing?.index !== undefined && !candidates.some((c) => c.basis === "每份")) {
+    candidates.push({ basis: "每份", index: bareServing.index })
+  }
+
+  if (!candidates.length) return {}
+  candidates.sort((a, b) => a.index - b.index)
+  const { basis, servingSize, servingUnit } = candidates[0]
+  return { basis, ...(servingSize ? { servingSize, servingUnit } : {}) }
 }
 
 function stripPercentages(s: string) {
@@ -332,7 +368,7 @@ function extractEnergy(text: string): { value: string; unit: EnergyUnit } | unde
 
 function extractMacro(text: string, limit: number): string | undefined {
   const cleaned = stripPercentages(text)
-  if (!cleaned || /(?:千焦|kj|千卡|大卡|kcal)/i.test(cleaned)) return undefined
+  if (!cleaned || /(?:千焦|kj|千卡|大卡|kcal|微克|μg|ug|\biu\b)/i.test(cleaned)) return undefined
   const measured = cleaned.match(/(\d+(?:\.\d+)?)\s*(毫克|mg|克|g)(?![a-z])/i)
   if (measured) {
     const raw = Number(measured[1])
@@ -349,26 +385,53 @@ function extractMacro(text: string, limit: number): string | undefined {
   return undefined
 }
 
+const placeholderToken = /^(?:[-—–]+|未检出|nd|n\/a)$/i
+
 function isValueToken(line: string) {
   const trimmed = line.trim()
   if (!trimmed || /^\d+(?:\.\d+)?\s*%$/.test(trimmed)) return false
   if (headerNoise.test(trimmed)) return false
-  if (/^[（(]?\s*\d+(?:\.\d+)?\s*(?:克|g|毫升|ml)\s*[)）]?$/i.test(trimmed) && !/^\d/.test(trimmed))
-    return false
-  return /^\d+(?:\.\d+)?\s*(?:千焦|kj|千卡|大卡|kcal|毫克|mg|克|g)?(?:\s*\(\s*\d+(?:\.\d+)?\s*(?:千焦|kj|千卡|大卡|kcal)\s*\))?(?:\s+\d+(?:\.\d+)?\s*%)?$/i.test(
+  if (placeholderToken.test(trimmed)) return true
+  if (/^[（(]\s*\d+(?:\.\d+)?\s*(?:克|g|毫升|ml)\s*[)）]$/i.test(trimmed)) return false
+  return /^\d+(?:\.\d+)?\s*(?:千焦|kj|千卡|大卡|kcal|微克|μg|ug|iu|毫克|mg|克|g)?(?:\s*(?:[（(]\s*\d+(?:\.\d+)?\s*(?:千焦|kj|千卡|大卡|kcal)\s*[)）]|[\/／]\s*\d+(?:\.\d+)?\s*(?:千焦|kj|千卡|大卡|kcal)))?(?:\s+\d+(?:\.\d+)?\s*%)?$/i.test(
     trimmed,
   )
 }
 
+function splitInlineSegments(lines: string[]) {
+  const marker =
+    /(?:^|\s)(?=(?:总?能量|热量|蛋白质|蛋白|总?脂肪|总?碳水化合物|碳水|总?膳食纤维|膳食纤维|饱和脂肪|反式脂肪|钠)(?=$|[\s:：/／(（\d]))/g
+  const out: string[] = []
+  for (const line of lines) {
+    const stripped = line
+      .replace(
+        /^(?:每\s*100\s*(?:克|g|毫升|ml)|每\s*(?:份|袋|包|瓶|罐|盒)(?:\s*[（(]?\s*\d+(?:\.\d+)?\s*(?:克|g|毫升|ml)\s*[)）]?)?)\s+/i,
+        "",
+      )
+      .trim()
+    const parts = stripped
+      .split(marker)
+      .map((p) => p.trim())
+      .filter(Boolean)
+    if (parts.length > 1) out.push(...parts)
+    else out.push(line)
+  }
+  return out
+}
+
 function parseRowOrder(lines: string[]) {
+  const expanded = splitInlineSegments(lines)
   const found: Partial<Record<MainField, string>> = {}
   let energyUnit: EnergyUnit | undefined
-  for (let i = 0; i < lines.length; i++) {
-    const row = classifyRow(lines[i])
+  for (let i = 0; i < expanded.length; i++) {
+    const row = classifyRow(expanded[i])
     if (!row || row.kind === "other") continue
     const candidate =
-      row.rest || (lines[i + 1] && !classifyRow(lines[i + 1]) && isValueToken(lines[i + 1]) ? lines[i + 1] : "")
-    if (!candidate) continue
+      row.rest ||
+      (expanded[i + 1] && !classifyRow(expanded[i + 1]) && isValueToken(expanded[i + 1])
+        ? expanded[i + 1]
+        : "")
+    if (!candidate || placeholderToken.test(candidate)) continue
     if (row.kind === "energy") {
       if (found.energy === undefined) {
         const energy = extractEnergy(candidate)
@@ -419,10 +482,16 @@ function parseColumnOrder(lines: string[]) {
     }
   }
 
+  // Guard against shifted alignment when the first slot is energy but the
+  // first collected value carries a mass unit (e.g., energy value was missed).
+  if (slots[0] === "energy" && values[0] && /(?:微克|μg|ug|毫克|mg|克|g)(?![a-z])/i.test(values[0])) {
+    return { found, energyUnit }
+  }
+
   for (let i = 0; i < Math.min(slots.length, values.length); i++) {
     const slot = slots[i]
     const rawVal = values[i]
-    if (slot === "other") continue
+    if (slot === "other" || placeholderToken.test(rawVal)) continue
     if (slot === "energy") {
       const energy = extractEnergy(rawVal)
       if (energy) {
@@ -489,11 +558,18 @@ export function applyParsedLabel(draft: LabelDraft, parsed: ParsedLabel): LabelD
   if (!parsed.matched.length) return draft
   let next = parsed.basis ? switchLabelBasis(draft, parsed.basis) : { ...draft }
   if (next.basis === "每份") {
-    next = {
-      ...next,
-      servingSize: parsed.servingSize ?? (parsed.basis ? "" : next.servingSize),
-      servingUnit: parsed.servingUnit ?? next.servingUnit,
+    const servingSize = parsed.servingSize ?? (parsed.basis ? "" : next.servingSize)
+    const servingUnit = parsed.servingUnit ?? next.servingUnit
+    let eatenUnit = next.eatenUnit
+    let eaten = next.eaten
+    if (!servingSize && eatenUnit !== "份") {
+      eatenUnit = "份"
+      eaten = "1"
+    } else if (servingSize && eatenUnit !== "份" && eatenUnit !== servingUnit) {
+      eatenUnit = servingUnit
+      eaten = ""
     }
+    next = { ...next, servingSize, servingUnit, eatenUnit, eaten }
   } else {
     next = { ...next, servingSize: "" }
   }

@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useRef, useState, useMemo } from "react"
+import { useCallback, useEffect, useRef, useState, useMemo } from "react"
 import {
   CalendarDays,
   Check,
@@ -518,6 +518,16 @@ export default function GymHack({ account }: { account: string }) {
       message,
       entry.kind !== "photo",
     )
+  const openLabelCalculator = useCallback(() => {
+    setSheet(null)
+    setError("")
+    setSwap("")
+    setTab("food")
+    history.replaceState(null, "", location.pathname + location.search + "#food")
+    window.scrollTo(0, 0)
+    setLabelFocus((n) => n + 1)
+  }, [])
+  const clearLabelFocus = useCallback(() => setLabelFocus(0), [])
   const ctx: Ctx = {
     ...journal,
     account,
@@ -542,11 +552,8 @@ export default function GymHack({ account }: { account: string }) {
       setSwap(id)
     },
     labelFocus,
-    openLabelCalculator: () => {
-      go("food")
-      setLabelFocus((n) => n + 1)
-    },
-    clearLabelFocus: () => setLabelFocus(0),
+    openLabelCalculator,
+    clearLabelFocus,
     notice: setToast,
     error,
     setError,

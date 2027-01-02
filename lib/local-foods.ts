@@ -18,6 +18,7 @@ export type CatalogFood = {
   menu?: boolean
   pieces?: number
   explicitSize?: boolean
+  servingGrams?: number
 }
 type Row = [string, number, string, number, number, number, number, number]
 const dishes: Row[] = [

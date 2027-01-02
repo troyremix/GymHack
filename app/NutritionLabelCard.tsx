@@ -37,10 +37,10 @@ export function NutritionLabelCard() {
 
   useEffect(() => {
     if (!labelFocus) return
-    clearLabelFocus()
     const frame = window.requestAnimationFrame(() => {
       cardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
       energyRef.current?.focus({ preventScroll: true })
+      clearLabelFocus()
     })
     return () => window.cancelAnimationFrame(frame)
   }, [labelFocus, clearLabelFocus])

@@ -209,4 +209,39 @@ test("per-serving packaged labels override built-in catalog serving size without
   }
   assert.equal(one("瑞幸生椰拿铁 1杯", [latte]).g, 473)
   assert.equal(food("瑞幸生椰拿铁 1杯", [latte]).kcal, 218)
+
+  // Count-unit catalog foods keep their native piece weight when queried by 个/片 while honoring 1份/半份.
+  const dumplings = {
+    name: "猪肉水饺",
+    portion: "1份 · 约240g",
+    kcal: 500,
+    protein: 20,
+    fiber: 2,
+    custom: true,
+  }
+  assert.equal(one("猪肉水饺 1份", [dumplings]).g, 240)
+  assert.equal(one("猪肉水饺 半份", [dumplings]).g, 120)
+  assert.equal(one("猪肉水饺 6个", [dumplings]).g, 120)
+
+  const egg = {
+    name: "水煮蛋",
+    portion: "1份 · 约120g",
+    kcal: 180,
+    protein: 15,
+    fiber: 0,
+    custom: true,
+  }
+  assert.equal(one("水煮蛋 1份", [egg]).g, 120)
+  assert.equal(one("水煮蛋 1个", [egg]).g, 50)
+
+  const bread = {
+    name: "全麦面包",
+    portion: "1份 · 约64g",
+    kcal: 160,
+    protein: 6,
+    fiber: 4,
+    custom: true,
+  }
+  assert.equal(one("全麦面包 1份", [bread]).g, 64)
+  assert.equal(one("全麦面包 1片", [bread]).g, 32)
 })

@@ -95,6 +95,7 @@ function gramsFor(food: CatalogFood, qty: number, measure: string) {
     food.unit === "个"
   )
     return qty * (measure === "盘" ? 240 : measure === "碟" ? 120 : 200)
+  if (measure === "份" && food.servingGrams) return qty * food.servingGrams
   if (measure === food.unit || /^(份|盘|碟|道|客|盅)$/.test(measure)) return qty * food.grams
   if (measure === "口") return qty * 15
   if (measure === "串") return qty * 35
@@ -177,7 +178,11 @@ function pendingQuantity(
   // Ask for the total number of pieces. A reference weight for one dumpling
   // cannot tell us how many are in a restaurant serving.
   const servingOfPieces =
-    /^[大小]?份$/.test(unit) && !food.menu && food.measure !== "份" && aliases.get(name)?.unit === "个"
+    /^[大小]?份$/.test(unit) &&
+    !food.menu &&
+    !food.servingGrams &&
+    food.measure !== "份" &&
+    aliases.get(name)?.unit === "个"
   const packagedPieces = food.menu && /^(盒|包|袋)$/.test(unit) && /^(个|块|只)$/.test(food.unit)
   if (!servingOfPieces && !packagedPieces && !choices) return
   return {
@@ -227,11 +232,18 @@ function standardServing(food: CatalogFood, saved?: Serving) {
   if (!saved) return food
   const label = saved.original?.portion.match(/^(\d+(?:\.\d+)?)\s*([大小]?)([\u4e00-\u9fff]) · 约/)
   if (food.id !== 9200000 && saved.food.measure === food.measure) {
-    if (!food.menu && label && label[3] === "份" && Number(label[1])) {
-      const multiplier = label[2] === "大" ? 1.5 : label[2] === "小" ? 0.7 : 1
-      return { ...saved.food, unit: "份", grams: saved.g / (Number(label[1]) * multiplier) }
+    const servingGrams =
+      !food.menu && label && label[3] === "份" && Number(label[1])
+        ? saved.g / (Number(label[1]) * (label[2] === "大" ? 1.5 : label[2] === "小" ? 0.7 : 1))
+        : undefined
+    return {
+      ...saved.food,
+      unit: food.unit,
+      grams: food.grams,
+      menu: food.menu,
+      pieces: food.pieces,
+      ...(servingGrams ? { servingGrams } : {}),
     }
-    return { ...saved.food, unit: food.unit, grams: food.grams, menu: food.menu, pieces: food.pieces }
   }
   if (!label || !Number(label[1])) return saved.food
   const multiplier = label[2] === "大" ? 1.5 : label[2] === "小" ? 0.7 : 1

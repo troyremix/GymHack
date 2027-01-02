@@ -307,7 +307,9 @@ NRV%
 })
 
 test("parses basis variants including per-100ml, per-serving with net weight, and arbitrary per-Xg", () => {
-  const drink = parseNutritionLabel("项目 每100毫升 NRV%\n能量 0千焦 0%\n蛋白质 0克 0%\n脂肪 0克 0%\n碳水化合物 0克 0%")
+  const drink = parseNutritionLabel(
+    "项目 每100毫升 NRV%\n能量 0千焦 0%\n蛋白质 0克 0%\n脂肪 0克 0%\n碳水化合物 0克 0%",
+  )
   assert.equal(drink.basis, "每100毫升")
   assert.equal(drink.energy, "0")
   assert.equal(drink.energyUnit, "千焦")
@@ -388,10 +390,7 @@ test("applyParsedLabel preserves typed food name and safely updates basis and ea
   assert.equal(sameBasis.protein, "15.0")
   assert.equal(sameBasis.fat, "63.4")
 
-  const switched = applyParsedLabel(
-    sameBasis,
-    parseNutritionLabel("每份(30克)\n能量 480千焦\n蛋白质 4克"),
-  )
+  const switched = applyParsedLabel(sameBasis, parseNutritionLabel("每份(30克)\n能量 480千焦\n蛋白质 4克"))
   assert.equal(switched.name, "我的坚果罐")
   assert.equal(switched.basis, "每份")
   assert.equal(switched.servingSize, "30")
@@ -399,4 +398,111 @@ test("applyParsedLabel preserves typed food name and safely updates basis and ea
   assert.equal(switched.eaten, "1")
   assert.equal(switched.eatenUnit, "份")
   assert.equal(switched.fat, "")
+
+  // Switching serving unit (g -> ml) or clearing servingSize in 每份 mode must keep eatenUnit valid.
+  const byGrams = { ...switched, eatenUnit: "g" as const, eaten: "45" }
+  const mlServing = applyParsedLabel(byGrams, parseNutritionLabel("每份(250ml)\n能量 650千焦\n蛋白质 8克"))
+  assert.equal(mlServing.servingSize, "250")
+  assert.equal(mlServing.servingUnit, "ml")
+  assert.equal(mlServing.eatenUnit, "ml")
+  assert.equal(mlServing.eaten, "")
+
+  const bareServing = applyParsedLabel(byGrams, parseNutritionLabel("每份\n能量 210千卡\n蛋白质 18克"))
+  assert.equal(bareServing.servingSize, "")
+  assert.equal(bareServing.eatenUnit, "份")
+  assert.equal(bareServing.eaten, "1")
+})
+
+test("column-order parser handles slash dual energy, dashes, microgram rows, unit hints and 其中 prefixes without shifting", () => {
+  const slashAndDash = parseNutritionLabel(`
+营养成分表
+项目
+能量(kJ)
+蛋白质(g)
+脂肪(g)
+其中：饱和脂肪
+维生素A
+碳水化合物(g)
+其中：糖
+膳食纤维(g)
+钠
+每100克
+2862千焦/684千卡
+15.0克
+63.4克
+5.5克
+120微克
+12.6克
+—
+5.9克
+0毫克
+NRV%
+34%
+25%
+106%
+`)
+  assert.equal(slashAndDash.basis, "每100克")
+  assert.equal(slashAndDash.energy, "2862")
+  assert.equal(slashAndDash.energyUnit, "千焦")
+  assert.equal(slashAndDash.protein, "15.0")
+  assert.equal(slashAndDash.fat, "63.4")
+  assert.equal(slashAndDash.carbs, "12.6")
+  assert.equal(slashAndDash.fiber, "5.9")
+
+  // Wrapped row-order dual energy with slash.
+  const wrapped = parseNutritionLabel("能量\n684kcal/2862kJ\n蛋白质\n15.0克")
+  assert.equal(wrapped.energy, "2862")
+  assert.equal(wrapped.energyUnit, "千焦")
+  assert.equal(wrapped.protein, "15.0")
+
+  // Misaligned column dump where energy value is missing must NOT shift fat into protein.
+  const missingEnergyVal = parseNutritionLabel(`
+项目
+能量
+蛋白质
+脂肪
+饱和脂肪
+每100克
+15.0克
+63.4克
+5.5克
+`)
+  assert.equal(missingEnergyVal.energy, undefined)
+  assert.notEqual(missingEnergyVal.protein, "63.4")
+  assert.notEqual(missingEnergyVal.fat, "5.5")
+})
+
+test("dual-column nutrition tables pick the earliest basis header matching the first value column", () => {
+  const servingFirstRow = parseNutritionLabel(`
+项目 每份(30克) 每100克 NRV%
+能量 480千焦 1600千焦 6%
+蛋白质 4.0克 13.3克 7%
+脂肪 2.0克 6.7克 3%
+碳水化合物 19.0克 63.3克 6%
+`)
+  assert.equal(servingFirstRow.basis, "每份")
+  assert.equal(servingFirstRow.servingSize, "30")
+  assert.equal(servingFirstRow.servingUnit, "g")
+  assert.equal(servingFirstRow.energy, "480")
+  assert.equal(servingFirstRow.protein, "4.0")
+
+  const per100FirstRow = parseNutritionLabel(`
+项目 每100克 每份(30克) NRV%
+能量 1600千焦 480千焦 19%
+蛋白质 13.3克 4.0克 22%
+`)
+  assert.equal(per100FirstRow.basis, "每100克")
+  assert.equal(per100FirstRow.energy, "1600")
+  assert.equal(per100FirstRow.protein, "13.3")
+
+  // Single-line multi-nutrient paste extracts every main nutrient.
+  const singleLine = parseNutritionLabel(
+    "每100克 能量 2862千焦 蛋白质 15.0克 脂肪 63.4克 碳水化合物 12.6克 膳食纤维 5.9克",
+  )
+  assert.equal(singleLine.basis, "每100克")
+  assert.equal(singleLine.energy, "2862")
+  assert.equal(singleLine.protein, "15.0")
+  assert.equal(singleLine.fat, "63.4")
+  assert.equal(singleLine.carbs, "12.6")
+  assert.equal(singleLine.fiber, "5.9")
 })
